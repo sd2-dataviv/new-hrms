@@ -622,3 +622,41 @@ def cctv_emit(body: CctvEmitIn):
                              "X-Timestamp": ts, "X-Signature": sig})
     is_json = r.headers.get("content-type", "").startswith(("application/json", "application/problem+json"))
     return {"status": r.status_code, "answer": r.json() if is_json else r.text}
+
+
+# ─────────────────────────────────────────────────────────────── §78 L: a fake WHEP video gateway (MediaMTX's shape)
+# POST /<stream>/whep (application/sdp) -> 201, a small fixed SDP answer and Location /<stream>/whep/<id>;
+# DELETE that address -> 200. GET /stub/whep: what came in (the sign-in's kind and user name, never a password).
+_WHEP_ANSWER = ("v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=stub-gateway\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n"
+                "c=IN IP4 0.0.0.0\r\na=mid:0\r\na=sendonly\r\na=rtpmap:96 H264/90000\r\n")
+_whep: list[dict] = []
+
+
+def _whep_auth(request: Request) -> dict:
+    kind, _, value = (request.headers.get("authorization") or "").partition(" ")
+    if kind == "Basic":
+        return {"auth": "Basic", "user": _b64.b64decode(value).decode(errors="ignore").partition(":")[0]}
+    return {"auth": kind or None}
+
+
+@app.post("/{stream:path}/whep")
+async def whep_offer(stream: str, request: Request):
+    offer = (await request.body()).decode(errors="ignore")
+    if not request.headers.get("content-type", "").startswith("application/sdp") or not offer.startswith("v=0"):
+        return Response(status_code=400, content='{"status": "error", "error": "not an SDP offer"}',
+                        media_type="application/json")
+    sid = _uuid.uuid4().hex
+    _whep.append({"method": "POST", "stream": stream, "session": sid, **_whep_auth(request)})
+    return Response(status_code=201, content=_WHEP_ANSWER, media_type="application/sdp",
+                    headers={"Location": f"/{stream}/whep/{sid}"})
+
+
+@app.delete("/{stream:path}/whep/{sid}")
+def whep_hang_up(stream: str, sid: str, request: Request):
+    _whep.append({"method": "DELETE", "stream": stream, "session": sid, **_whep_auth(request)})
+    return Response(status_code=200)
+
+
+@app.get("/stub/whep")
+def whep_calls():
+    return _whep[-50:]

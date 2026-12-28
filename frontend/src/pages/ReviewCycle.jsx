@@ -244,7 +244,8 @@ function Progress({ c }) {
   const refresh = usePerfRefresh()
   const [releasing, setReleasing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const notDone = (c.counts.self || 0) + (c.counts.manager || 0)
+  const notDone = (c.counts.self || 0) + (c.counts.manager || 0) + (c.counts.approval || 0)
+  const staged = (c.template?.stages || []).length > 0 || (c.worker_template?.stages || []).length > 0 || (c.counts.approval || 0) > 0
   const release = useMutation({
     mutationFn: (include) => api.post(`/api/performance/cycles/${c.id}/release`, { include_incomplete: include }).then((r) => r.data),
     onSuccess: (d) => { toast.success(`Released: ${d.released} people can see their rating`); setReleasing(false); refresh() },
@@ -260,9 +261,10 @@ function Progress({ c }) {
     try { await downloadFile(`/api/performance/cycles/${c.id}/export`, 'reviews.xlsx') } catch (e) { toast.error(splitErrors(e, [], 'Could not make the report').toast) } finally { setBusy(false) }
   }
   const steps = [['self', 'Self review'], ['manager', 'Manager review'], ['ready', 'Ready'], ['released', 'Released'], ['acknowledged', 'Acknowledged']]
+  if (staged) steps.splice(2, 0, ['approval', 'In approval'])   // §78
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="cy-counts">
+      <div className={`grid grid-cols-2 gap-2 ${staged ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-5'}`} data-testid="cy-counts">
         {steps.map(([k, label]) => (
           <div key={k} className="card p-3">
             <p className="text-[11px] font-semibold uppercase text-slate-500">{label}</p>
@@ -320,6 +322,7 @@ function Progress({ c }) {
                 </div>
                 <p className="text-xs text-slate-500 truncate">
                   {f.employee?.department || 'No department'}{f.worker ? ' · shop floor' : ''} · manager {f.manager?.name || 'none (HR)'}
+                  {f.approval_stage ? ` · with ${f.approval_stage}` : ''}
                   {f.final_rating != null ? ` · final ${f.final_rating}` : f.calibrated_rating != null ? ` · calibrated ${f.calibrated_rating}` : f.proposed_rating != null ? ` · proposed ${f.proposed_rating}` : ''}
                 </p>
               </div>

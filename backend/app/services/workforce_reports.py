@@ -8,7 +8,9 @@
   movement_people(...)                    the people behind one number
   headcount(db, as_of, by, entity_id)     people on the rolls that day, grouped (their last day included)
   people(db, as_of, entity_id)            each of them with their values that day
-  movement_book / people_book             the same as xlsx
+  trend(db, frm, to, entity_id)           §78: per month: opening, joiners, transfers in, leavers, transfers out,
+                                          closing (the history read once)
+  movement_book / people_book / trend_book   the same as xlsx
 
 A leaver counts in the period of their last working day; the closing leaves out people whose last day was the
 period's last day. Moves between companies are transfers when one company is chosen. A scoped HR counts people
@@ -259,7 +261,58 @@ def people(db: Session, as_of: date, entity_id: int | None = None) -> dict:
     return {"as_of": as_of.isoformat(), "entity_id": entity_id, "total": len(out), "people": out}
 
 
+# ─────────────────────────────────────────────────────────────── §78: the headcount trend
+
+TREND_COLUMNS = ("opening", "joiners", "transfers_in", "leavers", "transfers_out", "closing")
+TREND_NOTE = ("A leaver counts in the month of their last working day. Transfers are moves into or out of the "
+              "company chosen (or your HR scope).")
+
+
+def _month_spans(frm: date, to: date) -> list[tuple[date, date]]:
+    out, start = [], frm
+    while start <= to:
+        nxt = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+        out.append((start, min(to, nxt - timedelta(days=1))))
+        start = nxt
+    return out
+
+
+def trend(db: Session, frm: date, to: date, entity_id: int | None = None) -> dict:
+    """Each month of the period (the first and last cut to it): each person walked once over the whole period,
+    their steps counted in the month of the day they happen."""
+    check_period(frm, to)
+    rules = _rules(db)
+    spans = _month_spans(frm, to)
+    index = {(a.year, a.month): i for i, (a, _) in enumerate(spans)}
+    counts = [{c: 0 for c in TREND_COLUMNS} for _ in spans]
+    opening = closing = 0
+    for mine in eh.live_events(db, scoped=False).values():
+        first, steps, last = _walk(mine, frm, to, "employed", entity_id, rules)
+        opening += first is not _NONE
+        closing += last is not _NONE
+        for d, col, _ in steps:
+            counts[index[(d.year, d.month)]][col] += 1
+    rows, now = [], opening
+    for (a, b), r in zip(spans, counts):
+        r["opening"] = now
+        r["closing"] = now = now + r["joiners"] + r["transfers_in"] - r["leavers"] - r["transfers_out"]
+        rows.append({"month": f"{a:%Y-%m}", "label": f"{a:%b %Y}", "from": a.isoformat(), "to": b.isoformat(), **r})
+    total = {c: sum(r[c] for r in rows) for c in ("joiners", "transfers_in", "leavers", "transfers_out")}
+    return {"from": frm.isoformat(), "to": to.isoformat(), "entity_id": entity_id, "rows": rows,
+            "total": {"opening": opening, **total, "closing": now}, "balanced": now == closing, "note": TREND_NOTE}
+
+
 # ─────────────────────────────────────────────────────────────── files
+
+def trend_book(db: Session, frm: date, to: date, entity_id) -> bytes:
+    from app.services.excel import Book
+    t = trend(db, frm, to, entity_id)
+    rows = [[r["label"], *[r[c] for c in TREND_COLUMNS]] for r in t["rows"]]
+    book = Book()
+    book.sheet("Headcount Trend", ["Month", *[COLUMN_LABELS[c] for c in TREND_COLUMNS]], rows,
+               note=f"Headcount trend {frm:%d %b %Y} to {to:%d %b %Y}. {TREND_NOTE}")
+    return book.bytes()
+
 
 def movement_book(db: Session, frm: date, to: date, by: str, entity_id) -> bytes:
     from app.services.excel import Book

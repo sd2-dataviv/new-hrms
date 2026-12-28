@@ -8,6 +8,7 @@ import {
 import api from '../services/api'
 import { receiptProblem, FormError, MAX_RECEIPT } from './expenseCommon'
 import { useI18n, translate } from '../i18n'
+import { RestrictedChip } from './CaseAccess'
 
 /* Phase 14 B: what the helpdesk screens share (pages/Help.jsx, HelpTicket.jsx, Helpdesk.jsx).
  * Statuses: open, in_progress, waiting (the person is asked something; the clock is paused),
@@ -162,6 +163,7 @@ export function TicketCard({ t, team, testid }) {
           <span className="font-mono text-[11px] text-slate-400" dir="ltr">{t.number}</span>
           <TicketStatusBadge t={t} team={team} />
           <BreachBadges t={t} team={team} />
+          {team && t.restricted && <RestrictedChip testid={testid ? `${testid}-restricted` : undefined} />}
         </div>
         <p className="mt-1 font-medium text-slate-900 break-words">{t.subject}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">

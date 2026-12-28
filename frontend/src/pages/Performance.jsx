@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Award, ClipboardList, Users, CalendarClock, Plus, Loader2, X, ChevronRight, MessageSquare, LifeBuoy, CheckCircle2, EyeOff,
-  TrendingUp, Trophy,
+  TrendingUp, Trophy, Stamp,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -17,6 +17,8 @@ import { checkForm, focusFirstError, confirmDiscard } from '../services/validate
 import KpiUpdates from '../components/KpiUpdates'          // 43 C
 import Leaderboards from '../components/Leaderboards'      // 43 C
 import Tabs from '../components/Tabs'
+import { Modal } from '../components/salaryCommon'
+import { StepsEditor } from '../components/approvalSteps'   // §78: a template's approval stages
 
 /* Phase 15 B: performance.
  *   Mine    my reviews (the rating only after the release), feedback colleagues asked me for, my improvement plan
@@ -136,6 +138,7 @@ function Team({ data }) {
                 </div>
                 <p className="text-xs text-slate-500 truncate">
                   {f.cycle?.name}{f.worker ? ' · shop floor' : ''}{f.status === 'self' ? ' · self review not in yet' : f.status === 'manager' ? ` · your review ${dueText(f.cycle?.manager_due)}` : ''}
+                  {f.status === 'approval' && f.approval_stage ? ` · with ${f.approval_stage}` : ''}
                   {f.final_rating != null ? ` · final ${f.final_rating}` : f.proposed_rating != null ? ` · proposed ${f.proposed_rating}` : ''}
                 </p>
               </RowLink>
@@ -291,6 +294,135 @@ function NewCycle({ onCancel }) {
   )
 }
 
+/* ─────────────────────────────────────────────────────────────── HR: templates (§78: approval stages) */
+
+const STAGE_WHO = [{ value: 'skip_manager', label: "Manager's Manager" }, { value: 'department_head', label: 'Department Head' },
+  { value: 'hr', label: 'HR' }, { value: 'people', label: 'Named People' }]
+const stageOf = (s) => ({ key: s.key, name: s.name || '', who: s.who || 'skip_manager', people: s.people || [] })
+
+function TemplateStages({ t, onClose }) {
+  const refresh = usePerfRefresh()
+  const [start] = useState(() => ({ name: t.name, active: t.is_active, on: (t.stages || []).length > 0, steps: (t.stages || []).map(stageOf) }))
+  const [f, setF] = useState(start)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(f) !== JSON.stringify(start)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  const save = useMutation({
+    mutationFn: () => api.put(`/api/performance/templates/${t.id}`, {
+      name: f.name.trim(), kind: t.kind, scale_labels: (t.scale || []).map((s) => s.label), competencies: t.competencies,
+      questions: t.questions, goals_weight: t.goals_weight, self_review: t.self_review, peer_feedback: t.peer_feedback,
+      is_active: f.active,
+      stages: f.on ? f.steps.map((s) => ({ key: s.key, name: s.name.trim(), who: s.who, people: s.who === 'people' ? s.people : [] })) : [],
+    }).then((r) => r.data),
+    onSuccess: () => { toast.success('Template saved'); refresh(); onClose() },
+    onError: (e) => {
+      const r = splitErrors(e, (k) => k === 'name' || /^stages\.\d+\./.test(k), 'Could not save the template')
+      const steps = {}
+      for (const [k, msg] of Object.entries(r.fields)) {
+        const m = k.match(/^stages\.(\d+)\.(name|who|people)$/)
+        if (m) steps[m[1]] = { ...(steps[m[1]] || {}), [m[2]]: msg }
+      }
+      setErrors({ name: r.fields.name, steps })
+      setError(r.text || r.fields.stages || '')
+      toast.error(r.toast)
+      focusFirstError()
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const steps = {}
+    if (f.on) {
+      f.steps.forEach((s, i) => {
+        const err = {}
+        if (s.name.trim().length < 2) err.name = "The stage's name, 2 to 40 characters"
+        if (s.who === 'people' && !(s.people || []).length) err.people = 'Name at least one person'
+        if (Object.keys(err).length) steps[i] = err
+      })
+    }
+    const name = f.name.trim().length < 3 ? 'A name, e.g. Annual staff review' : undefined
+    setErrors({ name, steps })
+    setError('')
+    if (name || Object.keys(steps).length) { focusFirstError(); return }
+    save.mutate()
+  }
+  const set = (patch) => { setF((o) => ({ ...o, ...patch })); setError('') }
+  return (
+    <Modal title="Approval Stages" subtitle={`${t.name} · ${t.kind === 'worker' ? 'shop floor' : 'staff'} template`} size="3xl" onClose={close} testid="perf-tpl-dialog">
+      <form className="space-y-4" onSubmit={submit} noValidate aria-label="Template">
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div>
+            <label htmlFor="tpl-name" className="label label-req">Template Name</label>
+            <input id="tpl-name" className="input min-h-11 sm:min-h-0" maxLength={120} value={f.name} disabled={save.isPending}
+              onChange={(e) => { set({ name: e.target.value }); setErrors((x) => ({ ...x, name: undefined })) }} {...errProps('tpl-name', errors.name)} data-testid="perf-tpl-name" />
+            <FieldError id="tpl-name-error" text={errors.name} />
+          </div>
+          <label className="flex items-center gap-2 text-sm min-h-11">
+            <input type="checkbox" className="h-5 w-5" checked={f.active} disabled={save.isPending} onChange={(e) => set({ active: e.target.checked })} data-testid="perf-tpl-active" />
+            In use for new cycles
+          </label>
+        </div>
+        <fieldset className="space-y-3 min-w-0">
+          <legend className="sr-only">Approval stages</legend>
+          <label className="flex items-start gap-2 text-sm min-h-11">
+            <input type="checkbox" className="h-5 w-5 mt-0.5" checked={f.on} disabled={save.isPending} data-testid="perf-tpl-stages-on"
+              onChange={(e) => set({ on: e.target.checked, steps: e.target.checked && !f.steps.length ? [stageOf({ name: "Manager's Manager" })] : f.steps })} />
+            <span>Approve each review after the manager sends it (up to 3 stages), before HR calibrates it
+              <span className="block text-xs text-slate-500">A stage that finds nobody goes to HR. A review takes the stages its template has when its manager sends it.</span></span>
+          </label>
+          {f.on && (
+            <StepsEditor value={f.steps} onChange={(steps) => { set({ steps }); setErrors((x) => ({ ...x, steps: {} })) }} whoOptions={STAGE_WHO}
+              max={3} idPrefix="tpl-stage" errors={errors.steps || {}} disabled={save.isPending} rowTestid="perf-tpl-stage" addLabel="Add a Stage"
+              newStep={() => stageOf({ name: '', who: 'department_head' })} what="stage" />
+          )}
+        </fieldset>
+        <FormError text={error} testid="perf-tpl-error" />
+        <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} disabled={save.isPending}>Cancel</button>
+          <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="perf-tpl-save">
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function Templates() {
+  const [open, setOpen] = useState(null)
+  const q = useQuery({ queryKey: ['perf-templates'], queryFn: () => api.get('/api/performance/templates').then((r) => r.data) })
+  return (
+    <section className="card p-4 space-y-2" aria-labelledby="perf-tpl-title" data-testid="perf-templates">
+      <div>
+        <h2 id="perf-tpl-title" className="section-title mb-0 flex items-center gap-1.5"><Stamp size={15} className="text-brand-600" aria-hidden="true" /> Review Templates</h2>
+        <p className="text-xs text-slate-500">Approval stages come after the manager's review and before calibration. Questions and ratings stay as they are once reviews use a template.</p>
+      </div>
+      {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
+        <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the templates" />
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {q.data.map((t) => (
+            <li key={t.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`perf-tpl-${t.id}`}>
+              <div className="min-w-0 me-auto">
+                <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{t.name}
+                  {!t.is_active && <span className="ms-2 chip bg-slate-100 text-slate-600">Not in use</span>}</p>
+                <p className="text-xs text-slate-500 [overflow-wrap:anywhere]" data-testid={`perf-tpl-stages-${t.id}`}>
+                  {t.kind === 'worker' ? 'Shop floor' : 'Staff'} · {(t.stages || []).length ? `Approval: ${t.stages.map((s) => s.name).join(' → ')}` : 'No approval stages'}
+                </p>
+              </div>
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setOpen(t)} data-testid={`perf-tpl-edit-${t.id}`}
+                aria-label={`Approval stages of ${t.name}`}>
+                <Stamp size={14} aria-hidden="true" /> Approval Stages
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <TemplateStages t={open} onClose={() => setOpen(null)} />}
+    </section>
+  )
+}
+
 function Cycles({ isHr }) {
   const [adding, setAdding] = useState(false)
   const q = useQuery({ queryKey: ['perf-cycles'], queryFn: () => api.get('/api/performance/cycles').then((r) => r.data) })
@@ -319,11 +451,13 @@ function Cycles({ isHr }) {
                 {fmtDay(c.period_start)} – {fmtDay(c.period_end)}
                 {c.total ? ` · ${c.total} people · ${(c.counts.ready || 0) + (c.counts.released || 0) + (c.counts.acknowledged || 0)} reviewed` : ''}
                 {c.status === 'open' ? ` · manager reviews ${dueText(c.manager_due)}` : ''}
+                {c.counts?.approval ? ` · ${c.counts.approval} in approval` : ''}
               </p>
             </RowLink>
           ))}
         </ul>
       )}
+      {isHr && <Templates />}
     </div>
   )
 }

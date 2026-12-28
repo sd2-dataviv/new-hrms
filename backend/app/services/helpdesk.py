@@ -5,7 +5,8 @@ Phase 14 B: helpdesk.
                      add_working() / working_between() for the SLA due times and the pause
   tickets            create / reply / note / assign / set_status / reopen / rate / withdraw
   who sees what      the person: their own (no internal notes); the category's owners (per site) and
-                     HR: the rest; grievances (confidential): only the committee (each view audited)
+                     HR: the rest; grievances (confidential): only the committee (each view audited);
+                     §78 C: a restricted grievance only the members named on it
   run_due(now)       every 15 minutes: a reminder at 80% of a time limit, an escalation at the breach
                      (each once), resolved tickets closed after 7 days without a reply
   suggest()          before a ticket: help articles and HR policies by simple text search, and a short
@@ -291,7 +292,10 @@ def _hr_handles(user: Employee) -> bool:
 def is_handler(db: Session, user: Employee, t: HelpTicket, committee: set[int] | None = None) -> bool:
     """`committee`: grievance_ids() when the caller already has it (a list of tickets)."""
     if t.category.confidential:
-        return user.id in (grievance_ids(db) if committee is None else committee) and user.id != t.employee_id
+        from app.services import case_access
+        team = grievance_ids(db) if committee is None else committee
+        return user.id in team and user.id != t.employee_id and case_access.may_see(      # §78 C: a restriction
+            db, "grievance", t.id, user, set(team) - {t.employee_id})
     return user.id != t.employee_id and (_hr_handles(user) or t.assignee_id == user.id
                                          or user.id in owners_of(t.category, t.location_id))
 
@@ -300,9 +304,20 @@ def can_see(db: Session, user: Employee, t: HelpTicket) -> bool:
     return t.employee_id == user.id or is_handler(db, user, t)
 
 
+def grievance_team(db: Session, t: HelpTicket) -> set[int]:
+    """Who handles this grievance: the committee (not the person who raised it); §78 C: a restriction narrows it."""
+    from app.services import case_access
+    return case_access.allowed(db, "grievance", t.id, set(grievance_ids(db)) - {t.employee_id})
+
+
+def _restricted(db: Session, t: HelpTicket) -> bool:
+    from app.services import case_access
+    return t.category.confidential and case_access.is_restricted(db, "grievance", t.id)
+
+
 def handlers_for(db: Session, t: HelpTicket) -> list[Employee]:
     if t.category.confidential:
-        ids = set(grievance_ids(db))
+        ids = grievance_team(db, t)
     else:
         ids = set(owners_of(t.category, t.location_id)) | {e.id for e in db.query(Employee).filter(
             Employee.role == "admin", Employee.is_active == True)}  # noqa: E712
@@ -313,10 +328,11 @@ def handlers_for(db: Session, t: HelpTicket) -> list[Employee]:
 def _first_contacts(db: Session, t: HelpTicket, hr_ids: list[int] | None = None) -> list[int]:
     """Who is told about a new or unassigned ticket: its owners, else HR (grievances: the committee).
     `hr_ids`: the active HR users' ids, when the caller already has them (a loop over many tickets)."""
-    if t.assignee_id:
+    team = grievance_team(db, t) if t.category.confidential else None
+    if t.assignee_id and (team is None or t.assignee_id in team or not _restricted(db, t)):
         return [t.assignee_id]
-    if t.category.confidential:
-        return [i for i in grievance_ids(db) if i != t.employee_id]
+    if team is not None:
+        return sorted(team)
     owners = [i for i in owners_of(t.category, t.location_id) if i != t.employee_id]
     if hr_ids is None:
         hr_ids = [e.id for e in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)]  # noqa: E712
@@ -788,7 +804,7 @@ def run_due(db: Session, now: datetime | None = None) -> dict:
                     t.resolution_breached = True
                 targets = set(_first_contacts(db, t))
                 if t.category.confidential:
-                    targets |= grievance_ids(db)                 # a grievance never goes to HR at large
+                    targets |= grievance_team(db, t)             # a grievance never goes to HR at large
                 else:
                     a = db.get(Employee, t.assignee_id) if t.assignee_id else None
                     if a is not None and a.reporting_manager_id:
@@ -967,6 +983,8 @@ def ticket_view(db: Session, t: HelpTicket, viewer: Employee, full: bool = True)
                                                                  and now > t.resolution_due))}
     if t.candidate_id and handler:                             # Phase 5: a joiner's access and devices
         out["joiner"] = _joiner_box(db, t)
+    if handler and t.category.confidential:                    # §78 C: for the people named on it
+        out["restricted"] = _restricted(db, t)
     out["breaching_soon"] = bool(t.status in ("open", "in_progress") and not out["resolution_breached"] and (
         (t.first_response_at is None and t.response_remind_at and now >= t.response_remind_at)
         or (t.resolution_remind_at and now >= t.resolution_remind_at)))

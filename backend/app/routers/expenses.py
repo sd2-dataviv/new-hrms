@@ -166,8 +166,9 @@ def _can_see(db: Session, user: Employee, emp_id: int) -> bool:
 
 
 def _claim(db: Session, user: Employee, claim_id: int) -> ExpenseClaim:
+    from app.services import approval_routes                 # §78 A: a routed claim's approvers open it too
     c = db.get(ExpenseClaim, claim_id)
-    if c is None or not _can_see(db, user, c.employee_id):
+    if c is None or not (_can_see(db, user, c.employee_id) or approval_routes.sees(db, "expense", c.id, user)):
         raise HTTPException(404, "Claim not found")
     return c
 
@@ -396,10 +397,13 @@ def hr_approve(claim_id: int, payload: HrApproveIn, request: Request, db: Sessio
                current_user: Employee = Depends(require_admin)):
     c = _claim(db, current_user, claim_id)
     at_once = payload.pay_now if payload.pay_now is not None else bool(svc.policy_for(db, c.employee).get("pay_now_default"))
-    if at_once:
+    from app.services import approval_routes
+    flow = approval_routes.open_flow(db, "expense", c.id)
+    if at_once and (flow is None or flow.step >= len(flow.steps)):          # §78 A: only the last step pays
         _pays_out(request, current_user, db)
     svc.hr_decide(db, c, current_user, True, payload.note, [x.model_dump() for x in payload.lines], payload.pay_now)
-    log_action(db, "expense_approved", current_user.id, resource_type="expense_claim", resource_id=c.id,
+    log_action(db, "expense_approved" if c.status in ("approved", "paid") else "expense_step_approved",   # §78 A
+               current_user.id, resource_type="expense_claim", resource_id=c.id,
                details={"total": c.total, "approved_total": c.approved_total, "advance_offset": c.advance_offset,
                         "payable": c.payable}, request=request)
     return svc.claim_view(db, c, current_user)

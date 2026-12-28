@@ -1,0 +1,66 @@
+# MediaMTX at a site: the video gateway for the HRMS's live camera views (§78 L, ADR 0020; runbook section 14).
+# It pulls each camera's RTSP stream and serves it over WebRTC (WHEP). The HRMS forwards the browser's connection
+# request to it, signed in as "hrms"; the video then goes from here straight to the viewer's browser.
+#
+# Copy to mediamtx.yml next to the mediamtx binary (or mount it into the bluenviron/mediamtx container), replace every
+# CHANGE-ME, and keep the file readable only by the gateway (it holds the camera passwords).
+# Written for MediaMTX 1.x; its own mediamtx.yml lists every setting.
+
+logLevel: info
+
+# Only WebRTC is needed. RTSP can stay on for local tools (e.g. VLC on the site network).
+rtsp: no
+rtmp: no
+hls: no
+srt: no
+api: no
+metrics: no
+pprof: no
+playback: no
+
+webrtc: yes
+# WHEP: http://<this machine>:8889/<stream name>/whep. Only the HRMS server calls it (allow just that address in the
+# firewall). For HTTPS set webrtcEncryption: yes with webrtcServerKey / webrtcServerCert.
+webrtcAddress: :8889
+webrtcEncryption: no
+# The video itself: the viewers' browsers reach this UDP port directly (the site network or a VPN).
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: ''
+webrtcIPsFromInterfaces: yes
+# Viewers outside the site network: this machine's public address or name here, or a TURN server below.
+webrtcAdditionalHosts: []
+webrtcICEServers2: []
+
+# Who may do what. The HRMS signs in as "hrms": on Devices -> Face Models -> Gateway Sign-in type hrms:<its password>.
+# No other user may read the cameras; the sample's open "any" user is left out on purpose.
+authMethod: internal
+authInternalUsers:
+  - user: hrms
+    pass: CHANGE-ME-a-long-random-password
+    # the HRMS server's address as this machine sees it; [] = from anywhere (not advised)
+    ips: ['CHANGE-ME-hrms-server-ip/32']
+    permissions:
+      - action: read
+        path:
+  # local troubleshooting only (this machine)
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: api
+      - action: metrics
+
+# One path per camera. The path is the camera's Stream Name in the HRMS (Devices -> Cameras -> Edit).
+# Use the camera's H.264 sub-stream: browsers play H.264, not H.265. A camera is pulled only while someone watches;
+# it must start within 8 s (the HRMS waits 10 s for the gateway's answer).
+pathDefaults:
+  sourceOnDemand: yes
+  sourceOnDemandStartTimeout: 8s
+  sourceOnDemandCloseAfter: 10s
+  rtspTransport: tcp
+
+paths:
+  gate-1:
+    source: rtsp://CHANGE-ME-user:CHANGE-ME-password@192.168.1.20:554/Streaming/Channels/102
+  gate-2:
+    source: rtsp://CHANGE-ME-user:CHANGE-ME-password@192.168.1.21:554/Streaming/Channels/102

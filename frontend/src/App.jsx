@@ -151,6 +151,8 @@ const HiringConversations = lazy(() => import('./pages/hiring/Conversations'))
 const HiringChannels = lazy(() => import('./pages/hiring/Channels'))
 const HiringReferrals = lazy(() => import('./pages/hiring/Referrals'))
 const HiringReports = lazy(() => import('./pages/hiring/Reports'))
+const HiringCampaigns = lazy(() => import('./pages/hiring/Campaigns'))         // §78 K
+const HiringCampaignPage = lazy(() => import('./pages/hiring/CampaignPage'))
 const JobsReferrals = lazy(() => import('./pages/JobsReferrals'))
 const Manpower = lazy(() => import('./pages/Manpower'))          // 34 B
 const Learning = lazy(() => import('./pages/Learning'))          // 34 J
@@ -429,6 +431,8 @@ export default function App() {
             <Route path="channels" element={<ProtectedRoute adminOnly>{later(<HiringChannels />)}</ProtectedRoute>} />
             <Route path="referrals" element={<ProtectedRoute adminOnly>{later(<HiringReferrals />)}</ProtectedRoute>} />
             <Route path="reports" element={<ProtectedRoute adminOnly>{later(<HiringReports />)}</ProtectedRoute>} />
+            <Route path="campaigns" element={<ProtectedRoute adminOnly>{later(<HiringCampaigns />)}</ProtectedRoute>} />
+            <Route path="campaigns/:id" element={<ProtectedRoute adminOnly>{later(<HiringCampaignPage />)}</ProtectedRoute>} />
             <Route path="settings" element={<ProtectedRoute adminOnly>{later(<HiringSettings />)}</ProtectedRoute>} />
           </Route>
           {/* A former employee's read-only home (Layout sends alumni here, and everyone else away) */}

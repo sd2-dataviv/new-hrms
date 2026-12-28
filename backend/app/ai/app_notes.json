@@ -104,7 +104,7 @@
     },
     "/payroll": {
       "what": "Payslips and salary advance. Pay HR: payroll runs, new hire checks, incentive plans, payment batches to the bank.",
-      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "new hire check", "payroll approval", "pending payroll approval", "naye employee ki salary approve", "incentive", "incentive plan", "incentive run", "payment batch", "bank file", "wps", "sif", "send for finalising", "वेतन", "तनख्वाह", "सैलरी"],
+      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "new hire check", "payroll approval", "pending payroll approval", "naye employee ki salary approve", "incentive", "incentive plan", "incentive run", "payment batch", "bank file", "wps", "sif", "send for finalising", "वेतन", "तनख्वाह", "सैलरी", "bank statement", "statement matching", "bank reconciliation", "mt940", "camt.053"],
       "tasks": [
         {"do": "See or download my payslip", "how": "Open Payroll: your payslips are listed once HR has finalised the month. Press a month to open it and 'Download PDF' to save it.", "without": "payroll.compute"},
         {"do": "Ask for a salary advance", "how": "Open Payroll, go to the 'Salary Advance' card, enter the 'Amount' and press 'Ask for Advance'. Pay HR decides.", "without": "payroll.compute"},
@@ -232,9 +232,10 @@
     },
     "/employment-relations": {
       "what": "Disciplinary cases: raise a case, show-cause notice, inquiry, outcome and appeal.",
-      "words": ["disciplinary", "misconduct", "show cause", "warning letter", "inquiry", "enquiry", "suspension", "anushasan"],
+      "words": ["disciplinary", "misconduct", "show cause", "warning letter", "inquiry", "enquiry", "suspension", "anushasan", "restrict access", "restricted case", "confidential case"],
       "tasks": [
-        {"do": "Raise a disciplinary case", "how": "Open Employment Relations, press 'Raise a Case', fill it and press 'Raise the Case'."}
+        {"do": "Raise a disciplinary case", "how": "Open Employment Relations, press 'Raise a Case', fill it and press 'Raise the Case'."},
+        {"do": "Restrict who sees a case", "how": "Open the case, press 'Restrict Access', choose who may see it, give the reason and press 'Restrict Access'. Only those people can change it."}
       ]
     },
     "/documents/check": {
@@ -296,10 +297,11 @@
     },
     "/performance": {
       "what": "Reviews and KPIs: your self review, your team's reviews, review cycles, KPI updates, leaderboards.",
-      "words": ["performance", "appraisal", "performance review", "self review", "self appraisal", "rating", "kpi", "review cycle", "leaderboard", "pip", "mulyankan"],
+      "words": ["performance", "appraisal", "performance review", "self review", "self appraisal", "rating", "kpi", "review cycle", "leaderboard", "pip", "mulyankan", "approval stages", "review approval", "skip level approval", "review history", "version history"],
       "tasks": [
         {"do": "Fill my self review", "how": "Open Performance, go to 'Mine', open the review under 'My Reviews', fill it and press 'Send to Manager'."},
-        {"do": "Start a review cycle", "how": "Open Performance, go to 'Cycles', press 'New Cycle', fill it and press 'Save Draft'. Then open the cycle and launch it. (HR only)", "needs": "employee.write"}
+        {"do": "Start a review cycle", "how": "Open Performance, go to 'Cycles', press 'New Cycle', fill it and press 'Save Draft'. Then open the cycle and launch it. (HR only)", "needs": "employee.write"},
+        {"do": "Add approval stages to reviews", "how": "Open Performance, go to 'Cycles', press 'Approval Stages' on a template under 'Review Templates', add the stages and save. Each review takes them when its manager sends it."}
       ]
     },
     "/okrs": {
@@ -444,7 +446,7 @@
     },
     "/help": {
       "what": "Read help articles, raise a ticket to HR (also a confidential grievance) and see your tickets.",
-      "words": ["help", "ticket", "raise ticket", "complaint", "shikayat", "grievance", "problem", "issue", "question", "support", "contact", "sawal", "pareshani", "madad", "harassment", "posh", "शिकायत", "मदद"],
+      "words": ["help", "ticket", "raise ticket", "complaint", "shikayat", "grievance", "problem", "issue", "question", "support", "contact", "sawal", "pareshani", "madad", "harassment", "posh", "शिकायत", "मदद", "restrict access"],
       "tasks": [
         {"do": "Raise a ticket or a complaint to HR", "how": "Open Help and press 'Raise a Ticket'. Choose what it is about, fill 'In a few words' and 'What happened? What do you need?' and press 'Raise the Ticket'. A category marked 'Confidential' goes only to its committee."},
         {"do": "See the answer to my ticket", "how": "Open Help: your tickets and their answers are under 'My Tickets' on the same page."}
@@ -479,11 +481,12 @@
       "words": ["attrition", "attrition risk", "resignation risk", "turnover", "retention", "flight risk"]
     },
     "/workforce-reports": {
-      "what": "Staff movement (opening, joiners, transfers, leavers, closing) and headcount on any past date.",
-      "words": ["staff movement", "headcount on a date", "as of date", "joiners and leavers", "manpower movement", "opening closing headcount", "transfers in out"],
+      "what": "Staff movement, headcount on any past date and the monthly headcount trend.",
+      "words": ["staff movement", "headcount on a date", "as of date", "joiners and leavers", "manpower movement", "opening closing headcount", "transfers in out", "headcount trend", "monthly headcount", "trend"],
       "tasks": [
         {"do": "See staff movement for a month", "how": "Open Workforce Reports, choose the period and 'Rows' (Department, Site or Company); press a number to see the people. (HR)"},
-        {"do": "See headcount on a past date", "how": "Open Workforce Reports, tab 'Headcount On a Date', choose the date and 'Group By'; 'People on That Date' lists them. (HR)"}
+        {"do": "See headcount on a past date", "how": "Open Workforce Reports, tab 'Headcount On a Date', choose the date and 'Group By'; 'People on That Date' lists them. (HR)"},
+        {"do": "See the headcount trend", "how": "Open Workforce Reports, go to 'Headcount Trend', choose the period: a chart and a table of opening, joiners, leavers and closing per month."}
       ]
     },
     "/salary-benchmarks": {
@@ -518,15 +521,19 @@
     },
     "/devices": {
       "what": "Attendance hardware: CCTV cameras, face models, biometric machines, unmatched punches, outages.",
-      "words": ["device", "camera", "cctv", "ip camera", "biometric", "biometric machine", "fingerprint machine", "face model", "zkteco", "essl", "attendance machine", "punching machine", "rtsp"],
+      "words": ["device", "camera", "cctv", "ip camera", "biometric", "biometric machine", "fingerprint machine", "face model", "zkteco", "essl", "attendance machine", "punching machine", "rtsp", "live video", "video gateway", "mediamtx", "webrtc"],
       "tasks": [
         {"do": "Add a CCTV camera", "how": "A face model must be set first (the 'Face Models' tab). Then open Devices, go to the 'Cameras' tab and press 'Add Camera'. Fill 'Name', 'Site', 'Direction' and 'Camera address' and press 'Save'. (HR only)"},
-        {"do": "Add a face model", "how": "The system admin adds it: System Console, the 'Settings' tab, 'Face Models', 'Add Face Model'. HR sees each model's state under Devices, 'Face Models'."}
+        {"do": "Add a face model", "how": "The system admin adds it: System Console, the 'Settings' tab, 'Face Models', 'Add Face Model'. HR sees each model's state under Devices, 'Face Models'."},
+        {"do": "Show live video from the site gateway", "how": "Open Devices, go to 'Face Models', choose 'From the Site Gateway' under Live Video, set the model's Video Gateway, then give each camera its Stream Name (Cameras, Edit)."}
       ]
     },
     "/workflow": {
-      "what": "Approvals set-up: stand-ins while someone is away, approval reminders and automations.",
-      "words": ["workflow", "approval reminders", "escalation", "automation", "approval settings"]
+      "what": "Approvals set-up: approval routes, stand-ins while someone is away, approval reminders and automations.",
+      "words": ["workflow", "approval reminders", "escalation", "automation", "approval settings", "approval route", "approval chain", "approval levels", "multi-level approval", "approval steps"],
+      "tasks": [
+        {"do": "Set who approves a long leave", "how": "Open Workflow, go to 'Approval Routes', press 'New Route', choose the request, add 'When' conditions and the 'Steps', then 'Save Route'. 'Try a Request' shows who would approve."}
+      ]
     },
     "/messaging": {
       "what": "Messages to staff by WhatsApp, SMS or email, and the WhatsApp self-service set-up.",
@@ -564,7 +571,10 @@
     },
     "/security/controls": {
       "what": "Security controls and their evidence for ISO 27001 and SOC 2, with the registers.",
-      "words": ["iso", "iso 27001", "soc 2", "security controls", "evidence", "risk register", "registers"]
+      "words": ["iso", "iso 27001", "soc 2", "security controls", "evidence", "risk register", "registers", "audit chain", "hash chain", "audit row chain", "verify audit"],
+      "tasks": [
+        {"do": "Check the audit log was not changed", "how": "Open Security Controls and press 'Verify Now' on the 'Audit Row Chain' card."}
+      ]
     },
     "/privacy/admin": {
       "what": "HR's privacy desk: notices and consent, retention, legal holds and the breach log.",

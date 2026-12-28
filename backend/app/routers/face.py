@@ -10,6 +10,7 @@ Face attendance from inside the HRMS, through the face-attendance model's API.
   POST    /face/checkin           punch with a photo (+ kind, GPS) (any signed-in user)
   WS      /face/stream            live camera with names, relayed from the model (Group HR)
   (CCTV cameras: Devices -> Cameras, routers/devices.py)
+  (§78 L: live video from a site gateway instead, or none: routers/face_live.py; /face/stream then refuses)
 
 The browser only ever talks to the HRMS; the model's address and API key stay here.
 """
@@ -473,6 +474,10 @@ async def stream(websocket: WebSocket):
         if not _role_may_watch(db, user):
             await websocket.send_json({"error": "Your HR role does not let you watch the camera."})
             await websocket.close(code=4403); return
+        from app.services import face_live
+        refused = face_live.stream_refusal(db)              # §78 L: video from the site gateway, or none
+        if refused:
+            await websocket.send_json({"error": refused, "error_kind": "mode"}); await websocket.close(code=4409); return
         try:
             url = face_model.stream_url(db)
         except face_model.FaceModelError as err:

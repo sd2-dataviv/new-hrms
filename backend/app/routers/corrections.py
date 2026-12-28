@@ -26,6 +26,7 @@ from app.core.permissions import TEAM_TIMESHEET_APPROVE, has_permission
 from app.models.employee import Employee
 from app.models.timesheet import AttendanceCorrection
 from app.services import location_service, timesheet_service
+from app.services import approval_routes                 # §78 A
 from app.services.audit_service import log_action
 from app.services.day_edit import DayEditError, apply_day_times, current_times, resolve_times
 from app.services.notification_service import notify
@@ -159,15 +160,17 @@ def request_correction(payload: CorrectionIn, request: Request, db: Session = De
         **{k: (datetime.strptime(v, "%H:%M").time() if v else None) for k, v in proposed.items()},
     )
     db.add(c)
+    flow = approval_routes.start(db, "correction", c, current_user)            # §78 A: a matching route
     db.commit()
     db.refresh(c)
 
-    approvers = _approvers(db, current_user)
+    approvers = approval_routes.approvers_of(db, flow, current_user) if flow is not None else _approvers(db, current_user)
     for a in approvers:
         notify(db, a.id, title="Attendance correction awaiting approval",
                message=f"{current_user.name} asks to change {payload.date:%d %b} "
                        f"from {_times_text(original)} to {_times_text(proposed)}: {payload.reason}",
-               category="attendance", link="/timesheets", created_by=current_user.id, event="approval_waiting")
+               category="attendance", link="/inbox" if flow is not None else "/timesheets", created_by=current_user.id,
+               event="approval_waiting")
     log_action(db, "correction_requested", current_user.id,
                {"correction_id": c.id, "date": payload.date.isoformat(), "original": original, "proposed": proposed,
                 "notified": [a.id for a in approvers]},
@@ -201,7 +204,11 @@ def list_corrections(scope: Literal["mine", "team"] = "mine",
 
 def _decidable(db: Session, correction_id: int, actor: Employee) -> AttendanceCorrection:
     c = _get(db, correction_id)
-    timesheet_service.ensure_can_decide(actor, c.employee_id, db, "correction request")
+    flow = approval_routes.open_flow(db, "correction", c.id, lock=True)   # §78 A: a routed request's own steps
+    if flow is not None:
+        approval_routes.check(db, flow, actor)
+    else:
+        timesheet_service.ensure_can_decide(actor, c.employee_id, db, "correction request")
     if c.status != "pending":
         raise HTTPException(400, f"This request is already {c.status}")
     return c
@@ -211,7 +218,15 @@ def _decidable(db: Session, correction_id: int, actor: Employee) -> AttendanceCo
 def approve_correction(correction_id: int, payload: DecisionIn, request: Request, db: Session = Depends(get_db),
                        current_user: Employee = Depends(require_permission(TEAM_TIMESHEET_APPROVE))):
     c = _decidable(db, correction_id, current_user)
+    flow = approval_routes.open_flow(db, "correction", c.id)
+    if flow is not None:
+        timesheet_service.ensure_unlocked(db, c.employee_id, c.date)
+        if not approval_routes.approve(db, flow, current_user, payload.note):
+            db.commit()                                         # the next step decides
+            approval_routes.announce(db, flow, current_user, request)
+            return {**view(_get(db, c.id)), "arrears": None}
     arrears = apply_approved(db, c, current_user, payload.note, request).arrears_info
+    approval_routes.announce(db, flow, current_user, request)
     return {**view(_get(db, c.id)), "arrears": arrears}
 
 
@@ -259,6 +274,9 @@ def apply_approved(db: Session, c: AttendanceCorrection, actor: Employee, note: 
 def reject_correction(correction_id: int, payload: DecisionIn, request: Request, db: Session = Depends(get_db),
                       current_user: Employee = Depends(require_permission(TEAM_TIMESHEET_APPROVE))):
     c = _decidable(db, correction_id, current_user)
+    flow = approval_routes.open_flow(db, "correction", c.id)
+    if flow is not None:
+        approval_routes.reject(db, flow, current_user, payload.note)
     c.status, c.decided_by, c.decided_at, c.decision_note = "rejected", current_user.id, datetime.utcnow(), payload.note
     db.commit()
     log_action(db, "correction_rejected", current_user.id,
@@ -276,6 +294,7 @@ def reject_correction(correction_id: int, payload: DecisionIn, request: Request,
         "correction_id": c.id, "employee_id": c.employee_id, "employee_code": c.employee.employee_code,
         "date": c.date.isoformat(), "status": c.status, "note": c.decision_note,
         "login_time": _t(c.login_time), "lunch_time": _t(c.lunch_time), "logout_time": _t(c.logout_time)})
+    approval_routes.announce(db, flow, current_user, request)
     return view(_get(db, c.id))
 
 
@@ -288,6 +307,7 @@ def cancel_correction(correction_id: int, request: Request, db: Session = Depend
     if c.status != "pending":
         raise HTTPException(400, f"This request is already {c.status}")
     c.status, c.decided_at = "cancelled", datetime.utcnow()
+    approval_routes.cancel(db, "correction", c.id, current_user.id)        # §78 A
     db.commit()
     log_action(db, "correction_cancelled", current_user.id, {"correction_id": c.id, "date": c.date.isoformat()},
                request=request, resource_type="attendance_correction", resource_id=c.id)

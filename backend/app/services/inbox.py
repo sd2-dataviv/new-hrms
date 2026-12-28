@@ -52,6 +52,7 @@ def _decide(kind: str, method: str, base: str, note: bool) -> list[dict]:
 
 def items_for(db: Session, user: Employee) -> list[dict]:
     from app.services import timesheet_service
+    from app.services.approval_routes import unrouted          # §78 A: routed requests are listed by their route
     out: list[dict] = []
     hr = user.role == "admin"
     team = None if hr else set(timesheet_service.scope_ids(user, db) or [])
@@ -70,6 +71,7 @@ def items_for(db: Session, user: Employee) -> list[dict]:
         statuses = ("pending", "pending_hr") if hr else ("pending",)
         for r in (db.query(LeaveRequest).options(joinedload(LeaveRequest.employee))
                   .filter(LeaveRequest.status.in_(statuses), theirs(LeaveRequest.employee_id))
+                  .filter(unrouted("leave", LeaveRequest.id))
                   .order_by(LeaveRequest.created_at).limit(500)):
             if not mine(r.employee_id):
                 continue
@@ -86,6 +88,7 @@ def items_for(db: Session, user: Employee) -> list[dict]:
         from app.models.org import OvertimeApproval
         from app.models.timesheet import AttendanceCorrection
         for r in (db.query(OvertimeApproval).options(joinedload(OvertimeApproval.employee))
+                  .filter(unrouted("overtime", OvertimeApproval.id))
                   .filter(OvertimeApproval.status == "pending", theirs(OvertimeApproval.employee_id)).limit(500)):
             if not mine(r.employee_id):
                 continue
@@ -95,6 +98,7 @@ def items_for(db: Session, user: Employee) -> list[dict]:
                         "employee": _emp(r.employee), "created_at": _iso(created), "overdue": _overdue(created),
                         "link": "/compliance?tab=overtime", "actions": _decide("overtime", "POST", f"/api/overtime/{r.id}", True)})
         for c in (db.query(AttendanceCorrection).options(joinedload(AttendanceCorrection.employee))
+                  .filter(unrouted("correction", AttendanceCorrection.id))
                   .filter(AttendanceCorrection.status == "pending", theirs(AttendanceCorrection.employee_id)).limit(500)):
             if not mine(c.employee_id):
                 continue
@@ -102,6 +106,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
                         "subtitle": f"{_day(c.date)}" + (f" · {c.reason}" if c.reason else ""),
                         "employee": _emp(c.employee), "created_at": _iso(c.created_at), "overdue": _overdue(c.created_at),
                         "link": "/timesheets", "actions": _decide("correction", "POST", f"/api/attendance/corrections/{c.id}", True)})
+    from app.services import approval_routes                 # §78 A: routed requests, for the current step's approvers
+    out.extend(approval_routes.inbox_items(db, user))
 
     if hr:
         for e in (db.query(Employee).filter(Employee.access_requested_at.isnot(None), Employee.is_active == False)  # noqa: E712

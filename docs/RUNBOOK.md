@@ -274,3 +274,28 @@ Edit `backend/.env`, then `./deploy/hrms.sh up -d` (recreates the containers tha
 | `SMTP_*` | a working mailbox | invitations, codes, alerts; the root's sign-in code |
 | `SYSTEM_ROOT_EMAIL` | the root's email | the first root |
 | Messaging | Twilio / Meta keys entered on *Messaging*; DLT for India SMS; approved WhatsApp templates | real WhatsApp and SMS |
+
+## 14. Live video from a site gateway
+
+HR's live camera views pass through the HRMS by default (*Through the HRMS*). To keep video out of the HRMS, run a
+WebRTC gateway at the site and switch *Devices → Face Models → Live Video* to *From the Site Gateway* (Group HR).
+The HRMS then only checks who may watch, records the view (once per person, camera and 10 minutes) and passes the
+connection text; the video goes from the gateway straight to the browser. *Off* means no live video (one picture
+can still be taken, e.g. to register a face).
+
+1. Install MediaMTX on the face box (or another machine at the site that reaches the cameras), starting from
+   `deploy/mediamtx/mediamtx.yml.example`: one path per camera (its H.264 sub-stream) and a user `hrms` with read
+   rights only.
+2. Network: the HRMS server reaches the gateway's WHEP port (TCP 8889); the viewers' browsers reach its media port
+   (UDP 8189) directly, on the site network or a VPN. For viewers outside, put the machine's public address in
+   `webrtcAdditionalHosts` or add a TURN server. The page's content policy does not change: the browser never calls
+   the gateway's web address.
+3. *Devices → Face Models*, on each face model: *Gateway Address* (e.g. `http://192.168.1.10:8889`, as the HRMS
+   server reaches it) and *Gateway Sign-in* (`hrms:<password>`, or a token for a gateway that takes a Bearer token).
+   The sign-in is kept encrypted and never shown again; a new address drops it.
+4. *Devices → Cameras → Edit → Stream Name*: the camera's path on the gateway (e.g. `gate-1`).
+5. Pick *From the Site Gateway* under *Live Video*, then open *Live Picture* on a camera to check.
+
+What HR may see: "refused the HRMS's sign-in" (the user, password or read right), "no stream called …" (the path, or
+the camera is off), "didn't answer in time" (the gateway is down, or the camera takes longer than 8 s to start), "No
+video arrived" (the browser can't reach the media port). Back to the old way: pick *Through the HRMS*.

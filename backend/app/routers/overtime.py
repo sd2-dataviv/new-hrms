@@ -22,6 +22,7 @@ from app.core.permissions import TEAM_TIMESHEET_APPROVE, has_permission
 from app.models.employee import Employee
 from app.models.org import OvertimeApproval
 from app.services import location_service, org_scope, timesheet_service
+from app.services import approval_routes                 # §78 A
 from app.services.audit_service import log_action
 from app.services.notification_service import notify
 
@@ -140,14 +141,16 @@ def ask_overtime(payload: OvertimeIn, request: Request, db: Session = Depends(ge
                          status="pending" if for_self else "approved",
                          decided_by=None if for_self else current_user.id, decided_at=None if for_self else now)
     db.add(r)
+    flow = approval_routes.start(db, "overtime", r, emp) if for_self else None      # §78 A: a matching route
     db.commit()
     db.refresh(r)
     if for_self:
-        for a in _approvers(db, emp):
+        for a in (approval_routes.approvers_of(db, flow, emp) if flow is not None else _approvers(db, emp)):
             notify(db, a.id, title="Overtime awaiting approval",
                    message=f"{emp.name} asks for {r.hours:g} h overtime on {r.date:%d %b}"
                            + (f": {r.reason}" if r.reason else ""),
-                   category="attendance", link="/compliance?tab=overtime", created_by=current_user.id, event="approval_waiting")
+                   category="attendance", link="/inbox" if flow is not None else "/compliance?tab=overtime",
+                   created_by=current_user.id, event="approval_waiting")
     else:
         notify(db, emp.id, title="Overtime approved",
                message=f"{current_user.name} approved {r.hours:g} h overtime for you on {r.date:%d %b}.",
@@ -194,8 +197,12 @@ def list_overtime(scope: Literal["mine", "team"] = "mine",
 
 def _decide(ot_id: int, approve: bool, payload: DecisionIn, request: Request, db: Session, actor: Employee):
     r = _get(db, ot_id)
-    # one rule for own requests: a manager never, HR only when there is no other HR (audited)
-    timesheet_service.ensure_can_decide(actor, r.employee_id, db, "overtime request")
+    flow = approval_routes.open_flow(db, "overtime", r.id, lock=True)     # §78 A: a routed request's own steps
+    if flow is not None:
+        approval_routes.check(db, flow, actor)
+    else:
+        # one rule for own requests: a manager never, HR only when there is no other HR (audited)
+        timesheet_service.ensure_can_decide(actor, r.employee_id, db, "overtime request")
     if r.status != "pending":
         raise HTTPException(400, f"This request is already {r.status}")
     timesheet_service.ensure_unlocked(db, r.employee_id, r.date)
@@ -205,6 +212,12 @@ def _decide(ot_id: int, approve: bool, payload: DecisionIn, request: Request, db
         if off is not None:
             raise HTTPException(409, f"{r.employee.name} has {leave_clash.leave_text(off)} on {r.date:%d %b}: "
                                      "no overtime that day. Reject this request or cancel the leave.")
+    if flow is not None and not approve:
+        approval_routes.reject(db, flow, actor, payload.note)
+    elif flow is not None and not approval_routes.approve(db, flow, actor, payload.note):
+        db.commit()                                             # the next step decides
+        approval_routes.announce(db, flow, actor, request)
+        return view(_get(db, r.id))
     r.status = "approved" if approve else "rejected"
     r.decided_by, r.decided_at = actor.id, datetime.utcnow()
     r.note = (payload.note or "").strip() or None
@@ -223,6 +236,7 @@ def _decide(ot_id: int, approve: bool, payload: DecisionIn, request: Request, db
     webhooks.emit(db, "overtime.decided", {
         "overtime_id": r.id, "employee_id": r.employee_id, "employee_code": r.employee.employee_code,
         "date": r.date.isoformat(), "hours": r.hours, "status": r.status})
+    approval_routes.announce(db, flow, actor, request)
     return view(_get(db, r.id))
 
 
@@ -253,6 +267,7 @@ def cancel_overtime(ot_id: int, request: Request, db: Session = Depends(get_db),
         raise HTTPException(400, "This overtime day has passed; ask HR to change it")
     timesheet_service.ensure_unlocked(db, r.employee_id, r.date)
     r.status = "cancelled"
+    approval_routes.cancel(db, "overtime", r.id, current_user.id)          # §78 A
     db.commit()
     log_action(db, "overtime_cancelled", current_user.id, {"employee_id": r.employee_id, "date": r.date.isoformat()},
                request=request, resource_type="overtime", resource_id=r.id)

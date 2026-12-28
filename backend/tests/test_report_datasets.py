@@ -26,6 +26,7 @@ from app.models.org import EmployeeIdDocument, HRScope, LegalEntity, OvertimeApp
 from app.models.payroll import PayrollRecord
 from app.models.shift import Shift, ShiftAssignment
 from app.models.timesheet import AttendanceCorrection, TimesheetSignoff
+from app.models.workforce import EmploymentEvent                # §78
 from app.services import report_builder as rb
 from app.services import report_datasets as rd
 from app.services.report_library import CATEGORIES, LIBRARY
@@ -38,6 +39,7 @@ pytestmark = pytest.mark.unit
 NEW = ("overtime", "timesheets", "attendance_corrections", "field_visits", "hiring", "candidates", "requisitions",
        "exits", "learning", "gate", "visitors", "material_passes", "loans", "salary_advances", "salary_lines",
        "statutory", "onboarding_tasks", "documents", "shifts", "people_dates")
+NEW += ("movements",)                                  # §78
 PAY = ("loans", "salary_advances", "salary_lines", "statutory")
 GROSS = 18100.0          # Ravi's October: 10000 + 4000 + 500 + 3000 + 200 + 300 + 100
 NET = 15839.25           # gross - 2710.75 deductions + 450 reimbursed
@@ -154,6 +156,10 @@ def more(db, s):
                                    expiry_date=date(2026, 10, 1))])
     general = db.query(Shift).filter_by(name="General").one()
     db.add(ShiftAssignment(employee_id=s.sita.id, shift_id=general.id, start_date=date(2026, 11, 1)))
+    db.add_all([EmploymentEvent(employee_id=s.ravi.id, effective_date=date(2026, 11, 3), kind="hire", source="hire",
+                                after={"employed": True, "department": "Assembly", "location_id": s.office.id}),   # §78
+                EmploymentEvent(employee_id=s.amir.id, effective_date=date(2026, 12, 1), kind="leave", source="exit",
+                                after={"employed": False}, before={"employed": True})])
     db.commit()
     return s
 
@@ -205,6 +211,9 @@ def test_each_dataset_runs_with_a_row_and_the_person(db, s, key):
 def test_each_dataset_runs_on_an_empty_database(db, key):
     hr = person(db, "Hema", "admin")
     res = run(db, hr, {"dataset": key, "fields": rb.CATALOGUE[key].default_fields}, preview=True)
+    if key == "movements":                                           # §78: HR's own hire, when the history records it
+        assert res.total == db.query(EmploymentEvent).count()
+        return
     assert res.total == (1 if key == "people_dates" else 0)          # people_dates: HR herself
 
 

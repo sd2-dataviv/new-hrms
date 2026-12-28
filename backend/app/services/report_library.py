@@ -144,6 +144,19 @@ LIBRARY: list[dict] = [
       "or company for any period (§74).", "people", "/workforce-reports"),
     L("headcount_on_a_date", "Headcount on a date", "Who was on the rolls on a past date, with their department, "
       "type and status that day (§74).", "people", "/workforce-reports?tab=headcount"),
+    L("headcount_trend", "Headcount trend", "Opening, joiners, leavers and closing headcount each month, with a "
+      "chart (§78).", "people", "/workforce-reports?tab=trend"),
+    T("movements_by_month", "Movements by month", "Joiners, rejoiners, leavers, promotions and transfers each "
+      "month this year.", "people", "movements", filters=[_rel("date", "this_year")],
+      group_by=[M("date"), "movement"], sort=_asc("date__month", "movement")),
+    T("transfers_this_year", "Transfers", "Department, site and company transfers this year, from and to.",
+      "people", "movements", fields=["date", "employee_name", "employee_code", "from_department", "to_department",
+                                     "from_site", "to_site", "from_company", "to_company"],
+      filters=[_rel("date", "this_year"), _in("movement", "transfer")], sort=_desc("date")),
+    T("promotions_this_year", "Promotions", "Promotions this year with the designation before and after.",
+      "people", "movements", fields=["date", "employee_name", "employee_code", "department", "from_designation",
+                                     "to_designation", "reason"],
+      filters=[_rel("date", "this_year"), _in("movement", "promotion")], sort=_desc("date")),
 
     # ───────────────────────────── attendance
     T("absent_today", "Absent today", "People marked absent today (a day with no check-in).", "attendance",

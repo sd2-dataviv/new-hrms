@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, ArrowLeft, ArrowUp, ArrowDown, Download, Send, Check, X, RotateCcw, KeyRound, Trash2, AlertTriangle, Copy, PlugZap, Save, Ban, Eye, Upload, ShieldCheck, CalendarDays, Settings2 } from 'lucide-react'
+import { Plus, Loader2, ArrowLeft, ArrowUp, ArrowDown, Download, Send, Check, X, RotateCcw, KeyRound, Trash2, AlertTriangle, Copy, PlugZap, Save, Ban, Eye, Upload, ShieldCheck, CalendarDays, Settings2, Landmark } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money } from '../services/money'
@@ -17,6 +17,7 @@ import Tabs from './Tabs'
 import { plural } from '../services/plural'
 import { Modal } from './salaryCommon'
 import { ConfirmDialog } from './hiringCommon'
+import BankStatements from './BankStatements'
 
 /* Payroll → Payouts (26 A): pay salaries through an approved payment batch (a bank file or RazorpayX payouts). */
 
@@ -48,6 +49,7 @@ const FLAGS = {
   not_verified: ['Not checked', 'The bank account has not been checked (penny drop) yet'],
 }
 const MODE = { file: 'Bank file', payout: 'RazorpayX' }
+const SENT_HOW = { manual: 'marked by hand', response: "the bank's response file", statement: 'the bank statement' }
 const COUNT = { bills: ['bill', 'bills'], advances: ['advance', 'advances'], claims: ['claim', 'claims'] }
 const countText = (b) => { const [one, many] = COUNT[b.source] || ['person', 'people']; return `${b.count} ${b.count === 1 ? one : many}` }
 const METHOD = { app: 'authenticator app', code: 'a code by email / phone' }
@@ -82,17 +84,19 @@ const PICKS_COMPANY = ['bills', 'advances', 'claims']
 export default function Payouts() {
   const [params, setParams] = useSearchParams()
   const batchId = Number(params.get('batch')) || null
-  const view = params.get('view') === 'settings' ? 'settings' : 'batches'
+  const view = ['settings', 'statements'].includes(params.get('view')) ? params.get('view') : 'batches'
   const go = (p) => setParams({ tab: 'payouts', ...p })
+  const { data: entities = [] } = useEntities()
   return (
     <div className="space-y-5" data-testid="payouts">
       {!batchId && (
-        <Tabs label="Payouts" value={view} onChange={(k) => go(k === 'settings' ? { view: k } : {})}
-          tabs={[['batches', 'Payment Batches'], ['settings', 'Settings']].map(([k, l]) => ({ id: k, label: l }))} />
+        <Tabs label="Payouts" value={view} onChange={(k) => go(k === 'batches' ? {} : { view: k })}
+          tabs={[['batches', 'Payment Batches'], ['statements', 'Bank Statements'], ['settings', 'Settings']].map(([k, l]) => ({ id: k, label: l, testid: `payouts-view-${k}` }))} />
       )}
       {batchId ? <BatchPage key={batchId} id={batchId} onBack={() => go({})} />
         : view === 'settings' ? <Settings />
-          : <><BatchList start={SOURCE_KEYS.includes(params.get('new')) ? params.get('new') : null} onOpen={(id) => go({ batch: String(id) })} /><Reconciliation /></>}
+          : view === 'statements' ? <BankStatements companies={payable(entities)} />
+            : <><BatchList start={SOURCE_KEYS.includes(params.get('new')) ? params.get('new') : null} onOpen={(id) => go({ batch: String(id) })} /><Reconciliation /></>}
     </div>
   )
 }
@@ -451,8 +455,9 @@ function BatchPage({ id, onBack }) {
             <p className="mt-1 text-xs text-slate-500">
               Prepared by {b.created_by || '—'}{b.created_at ? ` on ${when(b.created_at)}` : ''}
               {b.approved_by && <> · Approved by {b.approved_by}{b.approved_at ? ` on ${when(b.approved_at)}` : ''}{b.approved_method ? ` (${METHOD[b.approved_method] || b.approved_method})` : ''}</>}
-              {b.sent_at && <> · Sent to the bank {when(b.sent_at)}</>}
+              {b.sent_at && <> · Sent to the bank {when(b.sent_at)}{SENT_HOW[b.sent_how] && <span data-testid="payout-sent-how"> (by {SENT_HOW[b.sent_how]})</span>}</>}
             </p>
+            {b.mode === 'file' && ['approved', 'sent', 'failures', 'done', 'rejected'].includes(b.status) && <StatementDebit batch={b} />}
             {b.note && <p className="mt-1 text-xs text-slate-500 break-words">{b.note}</p>}
           </div>
           {canCancel && !confirm && (
@@ -712,6 +717,29 @@ function CodeForm({ batchId, idp, label, testid, title, note, submit, pending, f
   )
 }
 
+// §78 B: what the bank statements show debited for this batch, against the file it was sent
+function StatementDebit({ batch }) {
+  const s = batch.statement
+  const c = cur(batch)
+  const total = batch.file?.total ?? batch.total
+  const diff = s ? Math.round((s.amount - total) * 1000) / 1000 : 0
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600" data-testid="payout-statement-debited">
+      <Landmark size={13} aria-hidden="true" /> Debited per statement{' '}
+      {!s || !s.entries ? <span className="text-slate-500">none read yet</span> : (
+        <>
+          <strong className="text-slate-900">{money(s.amount, c)}</strong>
+          <span className="text-slate-500">({plural(s.entries, 'entry', 'entries')}{s.last ? `, last ${dateText(s.last)}` : ''})</span>
+          {diff === 0 ? <span className="text-emerald-700">· the file's total</span>
+            : <span className="text-amber-800">· {money(Math.abs(diff), c)} {diff > 0 ? 'more' : 'less'} than the file's {money(total, c)}</span>}
+        </>
+      )}
+      {s?.returns > 0 && <span className="text-red-700">· {plural(s.returns, 'possible return')}</span>}
+      <Link to="/payroll?tab=payouts&view=statements" className="text-brand-700 hover:underline">Bank Statements</Link>
+    </p>
+  )
+}
+
 // Phase 7: the batch against the payroll register, before anyone approves
 function RegisterCheck({ batch }) {
   const r = batch.register
@@ -880,14 +908,14 @@ function FileSteps({ batch, onChanged }) {
   const toggle = (id) => setFailed((f) => { const n = { ...f }; if (id in n) delete n[id]; else n[id] = ''; return n })
   const pending = busy || sent.isPending || paid.isPending || upload.isPending || reject.isPending
   const nFailed = Object.keys(failed).length
-  const canAnswer = ['sent', 'failures', 'done'].includes(batch.status)
+  const canAnswer = ['sent', 'failures', 'done'].includes(batch.status) || (batch.status === 'approved' && !!batch.file)
   const canReject = batch.file && ['approved', 'sent', 'failures'].includes(batch.status)
   return (
     <div className="card p-5 space-y-3" data-testid="payout-file-steps">
       <h3 className="font-semibold text-slate-900">Bank File</h3>
       <ol className="text-sm text-slate-600 list-decimal ms-5 space-y-0.5">
         <li>Download the bank file and upload it on the bank portal.</li>
-        <li>Mark it sent to the bank once uploaded.</li>
+        <li>Mark it sent to the bank once uploaded (the bank's response file or its statement marks it sent too).</li>
         <li>Upload the bank's response file, or mark it paid by hand (tick any line the bank did not pay).</li>
       </ol>
       {batch.file && (
@@ -904,10 +932,13 @@ function FileSteps({ batch, onChanged }) {
         <button type="button" className="btn-secondary" onClick={download} disabled={pending} data-testid="payout-download">
           {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} aria-hidden="true" />} Download Bank File
         </button>
-        {batch.status === 'approved' && (
+        {batch.status === 'approved' && batch.file && (
           <button type="button" className="btn-primary" onClick={() => { setError(''); sent.mutate() }} disabled={pending} data-testid="payout-mark-sent">
             {sent.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} Mark Sent to Bank
           </button>
+        )}
+        {batch.status === 'approved' && !batch.file && (
+          <p className="w-full text-xs text-slate-500" data-testid="payout-sent-needs-file">Download the bank file first: the batch is marked sent with the file made here.</p>
         )}
         {canAnswer && (
           <label className={`btn-secondary cursor-pointer ${pending ? 'opacity-60 pointer-events-none' : ''}`} data-testid="payout-response-upload">
@@ -1025,7 +1056,7 @@ function Reconciliation() {
     <div className="card p-5 space-y-3" data-testid="payout-recon">
       <div>
         <h3 className="font-semibold text-slate-900">Reconciliation</h3>
-        <p className="text-xs text-slate-500">A month's final pay (regular and off-cycle, India and the Gulf) against what the payment batches paid, per currency.</p>
+        <p className="text-xs text-slate-500">A month's final pay (regular and off-cycle, India and the Gulf) against what the payment batches paid, per currency; each batch's file total against what the bank statements show debited.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="label" htmlFor="pr-month">Month</label>
@@ -1060,14 +1091,17 @@ function Reconciliation() {
           {q.data.batches?.length > 0 && (
             <div className="overflow-x-auto" data-testid="payout-recon-batches">
               <p className="text-sm font-medium text-slate-800">The Month's Batches</p>
-              <table className="w-full text-sm min-w-[640px] mt-1">
-                <thead className="table-head"><tr>{['Batch', 'Status', 'Total', 'File SHA-256', 'Bank Responses'].map((h) => <th key={h} className={h === 'Total' ? `${th} text-end` : th}>{h}</th>)}</tr></thead>
+              <table className="w-full text-sm min-w-[880px] mt-1">
+                <thead className="table-head"><tr>{['Batch', 'Status', 'Total', 'File Total', 'Debited per Statement', 'File SHA-256', 'Bank Responses'].map((h) => <th key={h} className={['Total', 'File Total', 'Debited per Statement'].includes(h) ? `${th} text-end` : th}>{h}</th>)}</tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {q.data.batches.map((x) => (
                     <tr key={x.id}>
                       <td className={`${td} max-w-[16rem] truncate`} title={x.label}>#{x.id} · {x.label}</td>
                       <td className={td}><Chip map={BATCH} k={x.status} /></td>
                       <td className={num}>{money(x.total, x.currency)}</td>
+                      <td className={num}>{x.file_total == null ? '—' : money(x.file_total, x.currency)}</td>
+                      <td className={`${num} ${x.debited != null && x.file_total != null && Math.abs(x.debited - x.file_total) > 0.0005 ? 'font-medium text-amber-800' : ''}`} data-testid={`payout-recon-debited-${x.id}`}>
+                        {x.debited == null ? '—' : money(x.debited, x.currency)}</td>
                       <td className={`${td} font-mono text-xs`} dir="ltr" title={x.file_sha256 || ''}>{x.file_sha256 ? short(x.file_sha256) : '—'}</td>
                       <td className={`${td} text-xs ${x.unmatched ? 'text-amber-800' : 'text-slate-600'}`}>{x.responses ? `${x.responses} · ${x.unmatched} not matched` : '—'}</td>
                     </tr>

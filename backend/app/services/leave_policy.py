@@ -367,4 +367,6 @@ def cancel(db: Session, req: LeaveRequest, by_id: int | None, note: str | None) 
     req.status = "cancelled"
     req.cancelled_by, req.cancelled_at = by_id, datetime.utcnow()
     req.cancel_note = (note or "").strip()[:500] or None
+    from app.services import approval_routes                 # §78 A: a routed request's flow ends too
+    approval_routes.cancel(db, "leave", req.id, by_id)
     return was

@@ -16,6 +16,7 @@ import PipelineBoard from './PipelineBoard'
 import AddApplicant from './AddApplicant'
 import VacancyPosts from './VacancyPosts'
 import { AdvertCard } from './AdvertApproval'
+import CampaignChips from './CampaignChips'
 
 // §70: opening refused until the hiring manager approves the advert (the server asks them)
 const ADVERT_CODES = ['advert_not_approved', 'advert_changed', 'no_hiring_manager']
@@ -95,6 +96,7 @@ export default function VacancyPage() {
             <h2 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere] flex flex-wrap items-center gap-2">{v.title} <StatusBadge status={v.status} testid="vacancy-status" />
               {!v.is_public && <Badge>internal</Badge>}</h2>
             <p className="text-sm text-slate-500 [overflow-wrap:anywhere]"><span className="font-mono" dir="ltr">{v.code}</span> · {v.designation} · {v.location || '—'} · {EMPLOYMENT[v.employment_type] || v.employment_type} · {v.openings} opening{v.openings === 1 ? '' : 's'}</p>
+            {hr && <CampaignChips vacancyId={v.id} />}
           </div>
           {hr && (
             <div className="flex flex-wrap gap-2">

@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Briefcase, ClipboardList, FileStack, Users, Settings, UserSearch, CalendarClock, Ticket, ListChecks } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { MessagesSquare, Megaphone, Gift, BarChart3 } from 'lucide-react'
+import { Flag } from 'lucide-react'
 import NeedsHrBadge from './NeedsHrBadge'
 import ShortlistBadge from './ShortlistBadge'
 import { isFillPage } from '../../components/Layout'
@@ -15,6 +17,7 @@ export const TABS = [
   { to: 'requisitions', label: 'Requisitions', icon: ClipboardList, roles: ['admin', 'manager'], order: 20 },
   { to: 'conversations', label: 'Conversations', icon: MessagesSquare, roles: ['admin'], order: 50, Badge: NeedsHrBadge },
   { to: 'channels', label: 'Channels', icon: Megaphone, roles: ['admin'], order: 60 },
+  { to: 'campaigns', label: 'Campaigns', icon: Flag, roles: ['admin'], order: 62 },
   { to: 'referrals', label: 'Referrals', icon: Gift, roles: ['admin'], order: 65 },
   { to: 'reports', label: 'Reports', icon: BarChart3, roles: ['admin'], order: 70 },
   { to: 'interviews', label: 'Interviews', icon: CalendarClock, roles: ['admin', 'manager'], order: 30 },
@@ -29,6 +32,9 @@ export default function HiringLayout() {
   const { pathname } = useLocation()
   const seg = pathname.replace(/^\/hiring\/?/, '').split('/')[0]
   const tabs = TABS.filter((t) => !t.roles || t.roles.includes(user?.role)).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
+  const litRef = useRef(null)
+  // §78: the lit tab scrolled into the row (the tabs are wider than a laptop screen)
+  useEffect(() => { litRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [seg])
   return (
     <div className={`space-y-4 ${isFillPage(pathname) ? 'flex-1 min-h-0 flex flex-col' : ''}`} data-testid="hiring-area">
       <div>
@@ -42,7 +48,7 @@ export default function HiringLayout() {
             const lit = seg === t.to || (t.also || []).includes(seg)
             return (
               <li key={t.to}>
-                <Link to={`/hiring/${t.to}`} data-testid={`hiring-tab-${t.to}`} aria-current={lit ? 'page' : undefined}
+                <Link ref={lit ? litRef : undefined} to={`/hiring/${t.to}`} data-testid={`hiring-tab-${t.to}`} aria-current={lit ? 'page' : undefined}
                   className={`inline-flex items-center gap-1.5 px-3 min-h-11 text-sm font-medium border-b-2 -mb-px transition
                     ${lit ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'}`}>
                   {Icon && <Icon size={15} aria-hidden="true" />} {t.label}{t.Badge && <t.Badge />}

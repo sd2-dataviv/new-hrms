@@ -96,6 +96,7 @@ _APPROVE = re.compile(r"^/api/(payroll/finalise$|payroll/off-cycle/[^/]+/finalis
 # a POST that only reads (a preview, a search, a question)
 _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"
                         r"|llm/query(/stream)?|recruit/pool/search|benchmarks/offer-check"
+                        r"|face/live/[0-9]+/whep|face/live/session"          # §78 L: watching a camera
                         r"|compliance/settlements/preview|[a-z0-9/_-]+/reveal)$")
 # a POST that reads and hands over a file (a report export)
 _FILE_POST = re.compile(r"^/api/(report-builder/(run|builtin/[^/]+/run)|compliance/draft-report)$")

@@ -30,6 +30,7 @@ from app.services.audit_service import LEAVE_APPROVED, LEAVE_REJECTED, log_actio
 from app.services import company_profile                 # 53
 from app.services.excel import XLSX
 from app.services import leave_policy, leave_types, location_service
+from app.services import approval_routes                 # §78 A
 from app.services.notification_service import notify
 from app.services.shift_service import ShiftResolver
 
@@ -439,6 +440,10 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
         eligibility=eligibility,
     )
     db.add(req)
+    # §78 A: a matching route takes over the steps (a warning HR must check keeps the built-in ones)
+    flow = None if mark_unpaid or leave_eligibility.open_warnings(req) else approval_routes.start(db, "leave", req, emp)
+    if flow is not None:
+        req.status = approval_routes.waiting_status(flow)
     db.commit()
     db.refresh(req)
     if eligibility and eligibility.get("override"):
@@ -463,8 +468,8 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
     # Tell whoever has to decide. Without this the request simply sits there —
     # the approver has no way to know it arrived. Falls back to admins when the
     # employee has no reporting manager set.
-    approvers = []
-    if emp.reporting_manager_id and not owner_only:
+    approvers = approval_routes.approvers_of(db, flow, emp)          # §78 A: the route's first step
+    if flow is None and emp.reporting_manager_id and not owner_only:
         approvers = (
             db.query(Employee)
             .filter(Employee.id == emp.reporting_manager_id, Employee.is_active == True)  # noqa: E712
@@ -486,7 +491,7 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
                      f"{emp.name} requested {days:g} day(s) of {name} "
                      f"from {payload.start_date} to {payload.end_date}."),
             category="leave",
-            link="/my-team" if approver.role == "manager" else "/leaves",
+            link="/inbox" if flow is not None else "/my-team" if approver.role == "manager" else "/leaves",
             created_by=current_user.id, event="approval_waiting",
         )
     if emp.id != current_user.id:                           # filed for them by HR or their manager
@@ -497,7 +502,7 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
     log_action(
         db, "leave_requested", current_user.id,
         {"leave_id": req.id, "employee_id": emp.id, "leave_type": req.leave_type, "days": days, "half_day": payload.half_day,
-         "notified": [a.id for a in approvers]},
+         "notified": [a.id for a in approvers], **({"route": flow.route_name} if flow is not None else {})},
         request=request, resource_type="leave_request", resource_id=req.id,
     )
     from app.services import webhooks                       # Phase 8 D
@@ -526,9 +531,13 @@ def approve_leave(
         raise HTTPException(status_code=404, detail="Leave request not found")
     if req.status not in ("pending", "pending_hr"):
         raise HTTPException(status_code=400, detail=f"Request is already {req.status}")
-    if req.status == "pending_hr" and current_user.role != "admin":
+    flow = approval_routes.open_flow(db, "leave", req.id, lock=True)      # §78 A: a routed leave's own steps
+    if flow is not None:
+        approval_routes.check(db, flow, current_user)
+    elif req.status == "pending_hr" and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="This leave is waiting for HR's approval")
-    _ensure_can_decide(req, current_user, db)
+    else:
+        _ensure_can_decide(req, current_user, db)
     if leave_policy.short_lapsed(db, req):                   # its hours went back to the month
         raise HTTPException(409, f"This short leave was for {req.start_date:%d %b}: that day is over, so it "
                                  "can only be rejected")
@@ -555,8 +564,14 @@ def approve_leave(
                                      f"{short['year']}: it can't be approved as it is")
         req.ledger = {**(req.ledger or {}), "years": years}
         req.lop_days, req.is_lop = lop, lop > 0
+    if flow is not None and not approval_routes.approve(db, flow, current_user, payload.note if payload else None):
+        req.status = approval_routes.waiting_status(flow)                # the next step's
+        db.commit()
+        db.refresh(req)
+        approval_routes.announce(db, flow, current_user, request)
+        return req
     # Two levels: a long or unpaid leave approved by the manager waits for HR.
-    if req.status == "pending" and current_user.role != "admin" and leave_policy.needs_hr(req, db):
+    if flow is None and req.status == "pending" and current_user.role != "admin" and leave_policy.needs_hr(req, db):
         req.status = "pending_hr"
         req.manager_approved_by = current_user.id
         req.manager_approved_at = datetime.utcnow()
@@ -618,6 +633,7 @@ def approve_leave(
         event="leave_approved", params={"kind": req.leave_type, "dates": _dates(req)},
     )
     _message_leave(db, req, "leave_approved")
+    approval_routes.announce(db, flow, current_user, request)
     return req
 
 
@@ -698,9 +714,13 @@ def reject_leave(
         raise HTTPException(status_code=404, detail="Leave request not found")
     if req.status not in ("pending", "pending_hr"):
         raise HTTPException(status_code=400, detail=f"Request is already {req.status}")
-    if req.status == "pending_hr" and current_user.role != "admin":
+    flow = approval_routes.open_flow(db, "leave", req.id, lock=True)      # §78 A: any step may reject
+    if flow is not None:
+        approval_routes.reject(db, flow, current_user, payload.note if payload else None)
+    elif req.status == "pending_hr" and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="This leave is waiting for HR's decision")
-    _ensure_can_decide(req, current_user, db)
+    else:
+        _ensure_can_decide(req, current_user, db)
 
     req.status      = "rejected"
     req.approved_by = current_user.id
@@ -722,6 +742,7 @@ def reject_leave(
         event="leave_rejected", params={"kind": req.leave_type, "dates": _dates(req), "note": req.decision_note},
     )
     _message_leave(db, req, "leave_rejected")
+    approval_routes.announce(db, flow, current_user, request)
     return req
 
 

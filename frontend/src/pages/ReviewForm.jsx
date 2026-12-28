@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Loader2, Save, Send, Sparkles, UserPlus, Search, X, Check, EyeOff, MessageSquare, ThumbsUp, ThumbsDown, LifeBuoy,
-  ClipboardList, Target, ShieldAlert, Grid3x3, CheckCircle2, Hourglass, Info,
+  ClipboardList, Target, ShieldAlert, Grid3x3, CheckCircle2, Hourglass, Info, History, Stamp, Undo2, Circle,
+  GitCompareArrows,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -16,6 +17,7 @@ import {
   BackLink, FormStatus, RatingBadge, RatingPicker, ChoicePicker, DataPanel, POTENTIAL_LABEL, labelOf, scoreOf, firstName,
   usePerfRefresh, focusFirst,
 } from '../components/performanceCommon'
+import { Modal } from '../components/salaryCommon'
 
 /* Phase 15 B: one review form. The server says who is looking (role) and what they may do (can):
  *   self     the self review (phone first: big rating buttons), the facts of the period, choosing peers; after the
@@ -23,7 +25,8 @@ import {
  *   peer     only their own answer about a colleague (anonymous to the person)
  *   manager  the self review, the peer answers (with names), the facts; ratings, comments (an AI first draft),
  *            a proposed rating and the potential; an improvement plan for a low rating
- *   hr / skip / head   the same, read only unless they may write it */
+ *   hr / skip / head / approver   the same, read only unless they may write it
+ * §78: the template's approval stages (approve or send back; HR may step in) and the saved versions (compare two). */
 
 const errKey = (k) => `ratings.${k}`
 
@@ -348,7 +351,10 @@ function ManagerForm({ d }) {
     mutationFn: (submit) => api.put(`/api/performance/forms/${d.id}/manager`, {
       ratings, comment: comment.trim() || null, proposed_rating: proposed, potential, submit,
     }).then((r) => r.data),
-    onSuccess: (_, submit) => { toast.success(submit ? 'Review sent: HR calibrates and releases it' : 'Saved'); refresh() },
+    onSuccess: (x, submit) => {
+      toast.success(!submit ? 'Saved' : x?.status === 'approval' ? 'Review sent for approval' : 'Review sent: HR calibrates and releases it')
+      refresh()
+    },
     onError: (e) => {
       const r = splitErrors(e, (k) => k.startsWith('ratings.') || ['comment', 'proposed_rating', 'potential'].includes(k), 'Could not save the review')
       setErrors({ ...r.fields, _: r.text })
@@ -377,6 +383,7 @@ function ManagerForm({ d }) {
   return (
     <form className="space-y-3" onSubmit={send} noValidate data-testid="mgr-form" aria-labelledby="mgr-title">
       <h2 id="mgr-title" className="section-title mb-0">Your Review of {firstName(d.employee?.name)}</h2>
+      <SentBack approval={d.approval} />
       {t.competencies.map((c) => (
         <div key={c.key} className="card p-3 space-y-2">
           <div className="flex flex-wrap items-baseline gap-2">
@@ -420,6 +427,10 @@ function ManagerForm({ d }) {
       </div>
       <FormError text={errors._} testid="mgr-error" />
       {d.status === 'self' && <p className="text-xs text-amber-800 flex items-center gap-1"><Info size={13} aria-hidden="true" /> Their self review isn't in yet. You can send yours once it is due ({fmtDay(d.cycle.self_due)}).</p>}
+      {(t.stages || []).length > 0 && (
+        <p className="text-xs text-slate-600 flex items-start gap-1" data-testid="mgr-stages-hint"><Stamp size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+          Once sent, it goes to {t.stages.map((s) => s.name).join(', then ')} for approval before HR calibrates it.</p>
+      )}
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => save.mutate(false)} disabled={busy} data-testid="mgr-save"><Save size={15} aria-hidden="true" /> {busy && save.variables === false ? 'Saving…' : 'Save Draft'}</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="mgr-send">
@@ -453,6 +464,212 @@ function ManagerView({ d }) {
         </ul>
       )}
     </section>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── §78: approval stages */
+
+const ACTION_TEXT = { submitted: 'Sent for approval', approved: 'Approved', returned: 'Sent back' }
+
+// The latest send-back, for the manager rewriting the review
+function SentBack({ approval }) {
+  const last = (approval?.history || []).at(-1)
+  if (!last || last.action !== 'returned') return null
+  return (
+    <div className="card p-3 border-amber-200 bg-amber-50/60 text-sm space-y-1" role="note" data-testid="mgr-sent-back">
+      <p className="font-medium text-amber-900 flex items-center gap-1.5"><Undo2 size={14} aria-hidden="true" />
+        Sent back by {last.by_name} ({last.stage}) {fmtWhen(last.at)}</p>
+      {last.note && <p className="text-slate-800 whitespace-pre-wrap break-words" dir="auto">“{last.note}”</p>}
+      <p className="text-xs text-slate-600">Change the review and send it again: the approval starts from the first stage.</p>
+    </div>
+  )
+}
+
+function stageState(d, i) {
+  const a = d.approval
+  if (d.status === 'approval') return i + 1 < a.step ? 'done' : i + 1 === a.step ? 'now' : 'next'
+  const sent = (a.history || []).some((h) => h.action === 'submitted')
+  return sent && ['ready', 'released', 'acknowledged'].includes(d.status) ? 'done' : 'next'
+}
+
+function ApprovalPanel({ d }) {
+  const refresh = usePerfRefresh()
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  const act = useMutation({
+    mutationFn: (approve) => api.post(`/api/performance/forms/${d.id}/${approve ? 'approve' : 'return'}`, { note: note.trim() || null }).then((r) => r.data),
+    onSuccess: (x, approve) => {
+      toast.success(!approve ? 'Sent back to the manager' : x?.status === 'ready' ? 'Approved: ready for calibration' : 'Approved: on to the next stage')
+      setNote('')
+      refresh()
+    },
+    onError: (e) => { const r = splitErrors(e, ['note'], 'Could not save the decision'); setErr(r.fields.note || r.text); toast.error(r.toast); focusFirst(['appr-note']) },
+  })
+  const a = d.approval
+  if (!a) return null
+  const sendBack = () => {
+    if (note.trim().length < 3) { setErr('Tell the manager what to change: they read this'); focusFirst(['appr-note']); return }
+    act.mutate(false)
+  }
+  const rounds = new Set((a.history || []).map((h) => h.round)).size
+  const busy = act.isPending
+  return (
+    <section className="card p-4 space-y-3" aria-labelledby="appr-title" data-testid="approval">
+      <div>
+        <h2 id="appr-title" className="section-title mb-0 flex items-center gap-1.5"><Stamp size={15} className="text-brand-600" aria-hidden="true" /> Approval Stages</h2>
+        <p className="text-xs text-slate-500">After the manager's review and before HR calibrates it.</p>
+      </div>
+      <ol className="flex flex-wrap gap-2" data-testid="approval-stages">
+        {a.stages.map((s, i) => {
+          const st = stageState(d, i)
+          const Icon = st === 'done' ? CheckCircle2 : st === 'now' ? Hourglass : Circle
+          return (
+            <li key={`${s.name}-${i}`} data-testid={`approval-stage-${i + 1}`} aria-current={st === 'now' ? 'step' : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${st === 'now' ? 'bg-brand-50 text-brand-800 ring-1 ring-brand-200'
+                : st === 'done' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
+              <Icon size={12} aria-hidden="true" />
+              <span>{i + 1}. {s.name}</span>
+              <span className="font-normal text-slate-600">· {s.who_label}{st === 'done' ? ' · done' : st === 'now' ? ' · now' : ''}</span>
+            </li>
+          )
+        })}
+      </ol>
+      {a.current && (
+        <p className="text-sm text-slate-700" data-testid="approval-current">
+          Stage {a.step} of {a.stages.length}: <strong>{a.current.name}</strong>
+          {a.current.people.length > 0 && <> · waiting for {a.current.people.slice(0, 5).map((p) => p.name).join(', ')}{a.current.people.length > 5 ? ` and ${a.current.people.length - 5} more` : ''}</>}
+          {a.since && <span className="text-slate-500"> · since {fmtWhen(a.since)}</span>}
+        </p>
+      )}
+      {d.can.approve && (
+        <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="approval-decide">
+          {d.can.approve_as === 'hr' && (
+            <p className="text-xs text-amber-800 flex items-center gap-1" data-testid="approval-step-in"><Info size={13} aria-hidden="true" />
+              This stage is not yours: you are stepping in as HR, and the history says so.</p>
+          )}
+          <label htmlFor="appr-note" className="label">Comment (needed to send it back; the manager reads it)</label>
+          <textarea id="appr-note" rows={3} className="input" maxLength={500} value={note} disabled={busy}
+            onChange={(e) => { setNote(e.target.value); setErr('') }} {...errProps('appr-note', err)} data-testid="approval-note" />
+          <FieldError id="appr-note-error" text={err} />
+          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={sendBack} disabled={busy} data-testid="approval-return">
+              <Undo2 size={15} aria-hidden="true" /> {busy && act.variables === false ? 'Sending…' : 'Send Back'}
+            </button>
+            <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => act.mutate(true)} disabled={busy} data-testid="approval-approve">
+              {busy && act.variables ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {busy && act.variables ? 'Approving…' : 'Approve'}
+            </button>
+          </div>
+        </div>
+      )}
+      {(a.history || []).length > 0 && (
+        <ul className="border-t border-slate-100 pt-2 space-y-1.5 text-sm" data-testid="approval-history">
+          {a.history.map((h, i) => (
+            <li key={i} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" data-testid={`approval-history-${i}`}>
+              {rounds > 1 && <span className="text-[11px] font-semibold uppercase text-slate-500">Round {h.round}</span>}
+              <span className="font-medium text-slate-800">{h.stage ? `${h.stage}: ` : ''}{ACTION_TEXT[h.action] || h.action}</span>
+              <span className="text-slate-600">by {h.by_name}{h.as === 'hr' ? ' (HR stepped in)' : ''}</span>
+              <span className="text-xs text-slate-500">{fmtWhen(h.at)}</span>
+              {h.note && <span className="w-full text-slate-700 whitespace-pre-wrap break-words" dir="auto">“{h.note}”</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── §78: versions */
+
+const PART_LABEL = { self: 'Self Review', manager: "Manager's Review" }
+const VERSION_ACTION = { draft: 'Draft', submitted: 'Sent', returned: 'Sent back' }
+
+function versionValue(d, key, v) {
+  if (v == null || v === '') return '—'
+  if (key.startsWith('ratings.') || key.startsWith('goal_ratings.') || key === 'proposed_rating') return `${v} · ${labelOf(d.template.scale, v)}`
+  if (key === 'potential') return POTENTIAL_LABEL[v] || v
+  return String(v)
+}
+
+function Versions({ d, onClose }) {
+  const parts = d.can.versions || []
+  const [part, setPart] = useState(parts[0])
+  const [pick, setPick] = useState([])
+  const [onlyChanged, setOnlyChanged] = useState(true)
+  const q = useQuery({ queryKey: ['perf-versions', d.id], queryFn: () => api.get(`/api/performance/forms/${d.id}/versions`).then((r) => r.data) })
+  const [a, b] = pick.length === 2 ? [...pick].sort((x, y) => x - y) : [pick[0], pick[0]]
+  const cmp = useQuery({
+    queryKey: ['perf-versions', d.id, part, a, b], enabled: pick.length > 0,
+    queryFn: () => api.get(`/api/performance/forms/${d.id}/versions/compare`, { params: { part, a, b } }).then((r) => r.data),
+  })
+  const list = q.data?.parts?.[part] || []
+  const toggle = (n) => setPick((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n].slice(-2)))
+  const two = pick.length === 2
+  const fields = (cmp.data?.fields || []).filter((f) => !two || !onlyChanged || f.changed)
+  return (
+    <Modal title="Version History" subtitle="Every save and send is kept. Tick one version to read it, or two to compare them." size="3xl" onClose={onClose} testid="versions-dialog">
+      <div className="space-y-3">
+        {parts.length > 1 && (
+          <div className="flex rounded-lg border border-slate-300 overflow-hidden w-max max-w-full" role="group" aria-label="Part">
+            {parts.map((p) => (
+              <button key={p} type="button" aria-pressed={part === p} onClick={() => { setPart(p); setPick([]) }} data-testid={`versions-part-${p}`}
+                className={`px-3 min-h-11 sm:min-h-9 text-sm ${part === p ? 'bg-brand-600 text-white' : 'bg-white text-slate-700'}`}>{PART_LABEL[p]}</button>
+            ))}
+          </div>
+        )}
+        {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : !list.length ? (
+          <p className="text-sm text-slate-500" data-testid="versions-empty">Nothing saved yet.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200" data-testid="versions-list">
+            {list.map((v) => (
+              <li key={v.id}>
+                <label className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 min-h-11 py-1.5 text-sm cursor-pointer hover:bg-slate-50">
+                  <input type="checkbox" className="h-4 w-4" checked={pick.includes(v.number)} onChange={() => toggle(v.number)} data-testid={`versions-pick-${v.number}`} />
+                  <span className="font-medium text-slate-900">Version {v.number}</span>
+                  <span className={`chip ${v.action === 'returned' ? 'bg-amber-50 text-amber-800' : v.action === 'submitted' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{VERSION_ACTION[v.action] || v.action}</span>
+                  <span className="text-slate-600 me-auto">{v.by?.name || 'Someone'}</span>
+                  <span className="text-xs text-slate-500">{fmtWhen(v.at)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        {pick.length > 0 && (cmp.isLoading ? <LoadingSpinner size="sm" /> : cmp.isError ? <LoadError compact error={cmp.error} onRetry={cmp.refetch} retrying={cmp.isFetching} /> : cmp.data && (
+          <section aria-labelledby="versions-cmp-title" className="space-y-2" data-testid="versions-compare">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id="versions-cmp-title" className="text-sm font-semibold text-slate-900 me-auto flex items-center gap-1.5">
+                <GitCompareArrows size={14} aria-hidden="true" /> {two ? `Version ${a} and Version ${b}: ${cmp.data.changed} changed` : `Version ${a}`}
+              </h3>
+              {two && (
+                <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0">
+                  <input type="checkbox" className="h-4 w-4" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} data-testid="versions-only-changed" /> Only Changes
+                </label>
+              )}
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Versions side by side">
+              <table className="w-full text-sm" style={{ minWidth: two ? 560 : 360 }}>
+                <thead className="table-head"><tr>
+                  <th scope="col" className="px-3 py-2 text-start font-medium">Field</th>
+                  <th scope="col" className="px-3 py-2 text-start font-medium">Version {a}</th>
+                  {two && <th scope="col" className="px-3 py-2 text-start font-medium">Version {b}</th>}
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {fields.map((f) => (
+                    <tr key={f.key} className={two && f.changed ? 'bg-amber-50/50' : ''} data-testid={`versions-row-${f.key}`}>
+                      <th scope="row" className="px-3 py-2 text-start font-medium text-slate-700 align-top [overflow-wrap:anywhere]">
+                        {f.label}{two && f.changed && <span className="block text-[11px] font-semibold text-amber-800">Changed</span>}
+                      </th>
+                      <td className="px-3 py-2 align-top whitespace-pre-wrap break-words" dir="auto">{versionValue(d, f.key, f.a)}</td>
+                      {two && <td className="px-3 py-2 align-top whitespace-pre-wrap break-words" dir="auto">{versionValue(d, f.key, f.b)}</td>}
+                    </tr>
+                  ))}
+                  {!fields.length && <tr><td colSpan={3} className="px-3 py-3 text-slate-500">No differences.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ))}
+      </div>
+    </Modal>
   )
 }
 
@@ -588,8 +805,9 @@ function StartPip({ d, onCancel }) {
 export default function ReviewForm() {
   const { id } = useParams()
   const [pipOpen, setPipOpen] = useState(false)
+  const [history, setHistory] = useState(false)
   const q = useQuery({ queryKey: ['perf-form', id], queryFn: () => api.get(`/api/performance/forms/${id}`).then((r) => r.data) })
-  useEffect(() => { setPipOpen(false) }, [id])
+  useEffect(() => { setPipOpen(false); setHistory(false) }, [id])
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <div className="max-w-3xl space-y-3"><BackLink to="/performance">Performance</BackLink><LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load this review" testId="rf-load-error" /></div>
   const d = q.data
@@ -605,7 +823,23 @@ export default function ReviewForm() {
             {d.worker ? ' · shop floor' : ''}</p>
         </div>
         {d.role !== 'peer' && <FormStatus status={d.status} testid="rf-status" />}
+        {(d.can?.versions || []).length > 0 && (
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setHistory(true)} data-testid="rf-versions">
+            <History size={14} aria-hidden="true" /> Version History
+          </button>
+        )}
       </div>
+      {history && <Versions d={d} onClose={() => setHistory(false)} />}
+      {d.status === 'approval' && d.can?.approve && d.approval?.current && (
+        <div className="card p-3 border-brand-200 bg-brand-50/50 flex flex-wrap items-center gap-2 text-sm" data-testid="rf-approval-banner">
+          <Stamp size={15} className="text-brand-600 shrink-0" aria-hidden="true" />
+          <p className="me-auto min-w-0">{d.can.approve_as === 'hr' ? 'You may step in on' : 'Waiting for your approval:'} <strong>{d.approval.current.name}</strong>. Read the review, then approve it or send it back.</p>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" data-testid="rf-approval-jump"
+            onClick={() => { const el = document.getElementById('appr-note'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }) }}>
+            Go to the Decision
+          </button>
+        </div>
+      )}
       {d.role === 'peer' ? <PeerForm d={d} /> : self ? (
         <>
           {done && <Result d={d} />}
@@ -627,6 +861,7 @@ export default function ReviewForm() {
             : <p className="card p-3 text-sm text-slate-500" data-testid="rf-self-pending">The self review isn't in yet{d.cycle.self_due ? ` (due ${fmtDay(d.cycle.self_due)})` : ''}.</p>}
           <Peers d={d} />
           {d.can.manager_edit ? <ManagerForm d={d} /> : <ManagerView d={d} />}
+          <ApprovalPanel d={d} />
           {d.final_rating != null && <p className="card p-3 text-sm flex flex-wrap items-center gap-2" data-testid="rf-final">Final rating: <RatingBadge value={d.final_rating} scale={d.template.scale} /></p>}
           {d.ack && <AckView ack={d.ack} />}
           {d.can.calibrate && (

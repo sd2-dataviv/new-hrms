@@ -10424,3 +10424,69 @@ were merged in that order on `merge/phases-8-10`; the numbers reserved for each 
   now asks for the "Month" field exactly (its second test then needs last month's attendance). The other 8 failures
   need 5195's data (one site, one contractor, no UAE employee, company 3, an agency, minimum wages, last month's
   attendance, the Production and Quality departments), as on 2026-12-24.
+
+## 78. §66 phase 12: the buildable leftovers after phase 11: as built (2026-12-28)
+
+Plan, decisions and checks: `docs/plans/2026-12-28-p12-sop-leftovers.md`; requirement `docs/requirements/sop-leftovers-p12.md`
+(43 criteria); ADRs 0017 (approval routes), 0018 (per-case access), 0019 (audit hash chain), 0020 (live video from a
+site gateway). Owner, 2026-12-28: "yes and start building", one block tested at the end. Built from `main` 0f64bac
+beside §77 (not yet merged); alembic `f9e35230ae45` after `752eb7d96f80` (re-pointed to §77's revision at the merge).
+Nothing changes for a company until HR uses it; the audit chain and the "sent" rules apply to everyone.
+- **Approval routes (ADR 0017):** Workflow → Approval Routes (HR): per request type (leave with WFH and short leave,
+  overtime, attendance corrections, expense claims), a company or every company, When conditions on the request's
+  facts, 1-5 steps (Reporting Manager, Skip-Level Manager, Department Head, HR, Finance, named people), priority,
+  on / off; Try a Request shows the route and the people. A request copies the first matching route when sent
+  (`approval_flows`); no route keeps today's steps. Only the current step's approvers decide (web, Inbox, WhatsApp, AI
+  tools); HR covering the person may step in on the current step ("stepped in"); a step with nobody, or only the
+  requester, goes to HR; any step may reject; withdrawing cancels it. Inbox items and reminders follow the step
+  (reminder level step × 10 + 1, escalation + 2). The employee sees "Step N of M" on their own leave and claim (10
+  languages). Manpower's level editor became the shared `StepsEditor`. Bug fixed: Approval Reminders for expense,
+  travel and the other kinds were silently dropped (`SlaIn` knew three kinds).
+- **Per-case access (ADR 0018):** a discipline case, a confidential grievance or a confidential exit can be
+  restricted to named HR people, with a reason (the list holds the person restricting and an HR Head when the case
+  has one). Other HR get 404 and lose it from lists, exports, files, Inbox, the hearings calendar, the person's case
+  history and the exits report; parties by role keep access; notifications and approvers come only from the named
+  people; audit views and the evidence pack hide the rows' details from others; only a named person changes or lifts
+  it (audited); with no named person still active, the HR Heads among its handlers see it again.
+- **Performance:** a template can have up to 3 approval stages after the manager's review (Skip-Level Manager,
+  Department Head, HR, named people; Performance → Cycles → Review Templates → Approval Stages); status "In
+  approval"; Approve or Send Back with a comment (the stages start again); HR may step in; one reminder per stage
+  after 3 days. Every save and send of self answers and the manager's review is a version (a draft within 10 minutes
+  replaces the author's last); HR sees both parts and compares two versions; authors see their own; the self send is
+  audited; a person's own self-review versions are in My Data.
+- **Audit hash chain (ADR 0019):** each new audit row stores the previous chained row's hash and its own (SHA-256),
+  written under a PostgreSQL try-lock (about 2 s, never a blocking wait; a row that cannot get it is written unchained
+  and reported); a partial unique index refuses a fork; older rows stay covered by the daily seals; the 7-year trim
+  records an anchor (`audit_chain_anchors`, append-only); the nightly job verifies since its last check and its seal
+  mail carries the chain head; Security Controls → Audit Row Chain → Verify Now; the evidence pack carries the
+  hashes. Bug fixed: a user agent past 400 characters failed the insert on PostgreSQL and lost the caller's work.
+- **Bank statements:** Payroll → Payouts → Bank Statements: a bank CSV or Excel (headers found by themselves, or a
+  saved column map), MT940 or camt.053; the same file twice is refused, overlapping entries are kept once, another
+  account or currency is refused. Matching: the HRMS reference or UTR, a debit equal to a batch's file total near its
+  pay date, or a unique amount with the payee's name or account end; a matched line in a sent batch becomes paid
+  (statement date and reference) and a batch still approved becomes sent; returns are flagged for a person (Confirm
+  Return moves the line to a new batch). Match, Unmatch and Not Payroll by hand (audited). Mark Sent and the bank
+  response need the bank file made here; a response file on an approved batch marks it sent; each batch shows how it
+  was sent and what the statements debited; reconciliation compares the two.
+- **Reports:** the "Staff movements" dataset (joiners, rejoiners, leavers, promotions, transfers, other changes, from
+  / to department, site, company and designation; person columns stay today's values); months without rows show 0
+  in a report grouped by month inside a date filter; Workforce Reports → Headcount Trend (opening, joiners, transfers,
+  leavers, closing per month; chart, table, Excel); library: Movements by Month, Transfers, Promotions, Headcount Trend.
+- **Campaigns:** Hiring → Campaigns (HR): name, purpose, dates, budget per channel, vacancies, owner; applications to
+  its vacancies while it runs count for it (`applications.campaign_id`); spend against budget per channel,
+  applications by source, shortlisted, hired, cost per hire; a later end date needs a reason (history kept); the
+  10-minute recruitment job starts and ends campaigns and closes their live posts (unless another running campaign
+  has the vacancy or the campaign says not to) and tells the owner; Hiring Reports → By Campaign.
+- **Live video (ADR 0020):** Devices → Face Models → Live Video (Group HR, audited): Through the HRMS (default) / From
+  the Site Gateway / Off; a face model's Video Gateway (address and a sealed sign-in that is never shown); a camera's
+  Stream Name. From the gateway, the browser's WebRTC offer goes to the HRMS, which checks the viewer, audits the view
+  and forwards only the connection text (WHEP); the video comes from the gateway. With the gateway or off,
+  `/face/stream` refuses and no page fetches a picture every second (one picture for enrolment stays). Sample
+  MediaMTX config in `deploy/mediamtx/`, RUNBOOK section 14.
+- **Also:** the Hiring tab row scrolls to the open tab; `test_offboarding_69`'s abandonment test no longer fails on a
+  Monday (yesterday was a weekly off); the audit login check covers the anchors table.
+- Tests: `backend/tests/test_p12_approval_routes.py` (18), `test_p12_case_access.py` (8), `test_p12_audit_chain.py`
+  (10), `test_p12_performance.py` (11), `test_p12_reports.py` (11), `test_p12_bank_statements.py` (14),
+  `test_p12_campaigns.py` (6), `test_p12_live_video.py` (33), `test_p12_pg.py` (7, PostgreSQL); e2e
+  `frontend/e2e/p12_approval_routes.spec.js`, `p12_case_access.spec.js`, `p12_performance_reports.spec.js`,
+  `p12_bank_campaigns.spec.js`, `p12_live_video.spec.js` (22 desktop tests in all).

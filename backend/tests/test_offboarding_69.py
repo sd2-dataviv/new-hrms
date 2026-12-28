@@ -250,8 +250,9 @@ def test_abandonment_alert_opens_once_and_closes_when_they_come_back(db, monkeyp
     assert "Absent with no word" in told(db, t.hr)
     exit_playbooks.run_alerts(db)
     assert db.query(ExitAlert).filter_by(employee_id=t.ravi.id, kind="abandonment").count() == 1
-    db.add(AttendanceLog(employee_id=t.ravi.id, date=TODAY - timedelta(days=1),
-                         login_time=datetime.combine(TODAY - timedelta(days=1), time(9))))
+    for back in (1, 2, 3):                     # the last working day is one of these (yesterday may be a weekly off)
+        db.add(AttendanceLog(employee_id=t.ravi.id, date=TODAY - timedelta(days=back),
+                             login_time=datetime.combine(TODAY - timedelta(days=back), time(9))))
     db.commit()
     assert exit_playbooks.run_alerts(db)["absent_closed"] == 1
     db.refresh(a)

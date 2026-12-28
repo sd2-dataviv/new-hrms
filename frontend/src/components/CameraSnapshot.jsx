@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Maximize2, Minus, Plus, X } from 'lucide-react'
+import { Camera, Loader2, Maximize2, Minus, Plus, X } from 'lucide-react'
 import api from '../services/api'
 
 const hms = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /* A camera's latest picture (Devices -> Cameras id, names drawn by the model), refreshed while shown;
-   paused while the browser tab is hidden. */
+   paused while the browser tab is hidden. `every` 0: not fetched (§78 L: the video comes from the gateway). */
 function useSnapshot(id, every) {
   const [shot, setShot] = useState({ src: null, at: null })
   useEffect(() => {
+    if (!every) return undefined
     let url, timer, alive = true
     const load = () => {
       if (document.hidden) { timer = setTimeout(load, every); return }
@@ -42,11 +43,51 @@ export default function CameraSnapshot({ id, every = 3000, onOpen }) {
   )
 }
 
+/* §78 L: one picture when asked, never polled (live video from the site gateway, or none) */
+export function CameraPicture({ id }) {
+  const [shot, setShot] = useState({ src: null, at: null, busy: false, failed: false })
+  const urlRef = useRef(null)
+  const idRef = useRef(id)
+  idRef.current = id
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current) }, [])
+  useEffect(() => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    urlRef.current = null
+    setShot({ src: null, at: null, busy: false, failed: false })
+  }, [id])
+  const take = () => {
+    const asked = id
+    setShot((s) => ({ ...s, busy: true, failed: false }))
+    api.get(`/api/devices/cameras/${asked}/snapshot`, { responseType: 'blob' })
+      .then((r) => {
+        if (idRef.current !== asked) return                     // another camera was picked meanwhile
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+        urlRef.current = URL.createObjectURL(r.data)
+        setShot({ src: urlRef.current, at: new Date(), busy: false, failed: false })
+      })
+      .catch(() => { if (idRef.current === asked) setShot((s) => ({ ...s, busy: false, failed: true })) })
+  }
+  const { src, at, busy, failed } = shot
+  return (
+    <div className="space-y-2" data-testid={`camera-picture-${id}`}>
+      <div className="relative aspect-video bg-slate-900 rounded-lg flex items-center justify-center overflow-hidden">
+        {src ? <img src={src} alt="Camera picture" className="w-full h-full object-contain" />
+          : <p className="px-4 text-center text-xs text-slate-300" role="status">{failed ? 'No picture from this camera.' : 'One picture at a time: press Take Picture.'}</p>}
+        {src && at && <span className="absolute start-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-white">Taken {hms(at)}</span>}
+      </div>
+      <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={busy} onClick={take}>
+        {busy ? <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Camera size={13} aria-hidden="true" />}
+        {src ? 'Take Again' : 'Take Picture'}</button>
+    </div>
+  )
+}
+
 const ZOOMS = [1, 1.5, 2, 3]
 
-/* The big view of one camera: live, with zoom (scroll to move around a zoomed picture). */
-export function CameraViewer({ camera, onClose, every = 1000 }) {
-  const { src, at } = useSnapshot(camera.id, every)
+/* The big view of one camera: live, with zoom (scroll to move around a zoomed picture). `live`: the gateway's video
+   in place of the polled picture (§78 L). */
+export function CameraViewer({ camera, onClose, every = 1000, live }) {
+  const { src, at } = useSnapshot(camera.id, live ? 0 : every)
   const [zoom, setZoom] = useState(1)
   const closeRef = useRef(null)
   const paneRef = useRef(null)
@@ -86,8 +127,8 @@ export function CameraViewer({ camera, onClose, every = 1000 }) {
       </div>
       <div ref={paneRef} className="flex-1 min-h-0 overflow-auto overscroll-contain">
         <div className="flex h-full min-w-full items-center justify-center" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
-          {src ? <img src={src} alt={`${camera.name}, live`} className="h-full w-full max-w-none object-contain" />
-            : <p className="text-sm text-slate-300">{src === '' ? 'No picture from this camera yet.' : 'Loading…'}</p>}
+          {live || (src ? <img src={src} alt={`${camera.name}, live`} className="h-full w-full max-w-none object-contain" />
+            : <p className="text-sm text-slate-300">{src === '' ? 'No picture from this camera yet.' : 'Loading…'}</p>)}
         </div>
       </div>
     </div>,

@@ -43,7 +43,8 @@ two_step.csv               who has two-step sign-in (and which way: app / code);
 admin_accounts.csv         HR accounts and the system root(s): access, two-step, last sign-in, lock state
 access_reviews.csv         the access reviews: who confirmed or removed whose access, and when
 access_review_<id>.json    each signed review's result, with its SHA-256 (check it with the HRMS)
-audit_log.csv              the audit log of the period (details with secrets masked)
+audit_log.csv              the audit log of the period (details with secrets masked; a restricted case's details
+                           only for the HR named on it); prev_hash and row_hash: each row chained to the one before
 security_events.csv        failed / denied actions of the period
 sign_ins.csv               sign-in attempts of the period (ok or not, way, device, unusual)
 backups.json               the backup container's last run, last good backup and last restore check (roadmap 31)
@@ -55,7 +56,7 @@ sso_providers.csv          single sign-on set-up (never the client secret)
 incidents.csv              the incident log: personal-data breaches and security incidents (counts, dates; no names)
 controls_daily.csv         the daily record of every security check, with each day's chain hash (tamper evident)
 audit_digests.csv          one SHA-256 per day over that day's audit-log rows, chained day to day
-controls_now.json          today's checks and whether both chains are unchanged
+controls_now.json          today's checks, whether both chains are unchanged, and the audit row chain's check
 register_*.csv             vendors, risks, corrective actions, audits and reviews
 manifest.json              SHA-256 of every file here
 
@@ -167,20 +168,23 @@ def access_reviews(db: Session) -> tuple[bytes, dict[str, bytes]]:
                  "signed_at_utc", "result_sha256"], rows), signed
 
 
-def _audit_rows(db: Session, start: datetime, end: datetime, failures_only: bool):
+def _audit_rows(db: Session, start: datetime, end: datetime, failures_only: bool, hidden=frozenset()):
+    """`hidden`: (resource type, id) of restricted cases the pack's maker is not named on: details masked (§78 C)."""
+    from app.services.case_access import MASKED
     q = _q(db, AuditLog).filter(AuditLog.timestamp >= start, AuditLog.timestamp < end)
     if failures_only:
         q = q.filter(AuditLog.status == "failure")
     names = {e.id: e.name for e in _q(db, Employee).with_entities(Employee.id, Employee.name)}
     for a in q.order_by(AuditLog.timestamp, AuditLog.id).limit(MAX_ROWS).yield_per(2000):
+        details = MASKED if (a.resource_type, a.resource_id) in hidden else scrub(a.details or {})
         yield [a.id, _iso(a.timestamp), a.action, a.status, names.get(a.performed_by, "" if a.performed_by is None
                                                                        else a.performed_by),
                a.system_user_id or "", a.resource_type or "", a.resource_id or "", a.ip_address or "",
-               json.dumps(scrub(a.details or {}), default=str, ensure_ascii=False)]
+               json.dumps(details, default=str, ensure_ascii=False), a.prev_hash or "", a.row_hash or ""]
 
 
 AUDIT_HEADERS = ["id", "at_utc", "action", "status", "by", "system_root_id", "resource_type", "resource_id", "ip",
-                 "details"]
+                 "details", "prev_hash", "row_hash"]
 
 
 def sign_ins(db: Session, start: datetime, end: datetime) -> bytes:
@@ -300,14 +304,15 @@ def incidents(db: Session) -> bytes:
 def security_controls(db: Session, start: date, end: date) -> dict[str, bytes]:
     """35 B: the daily controls record, the audit-log day digests, today's checks and both tamper checks."""
     from app.models.security_controls import AuditDigest
-    from app.services import controls, sec_registers
+    from app.services import audit_chain, controls, sec_registers
     out = {"controls_daily.csv": _csv(["day", "check", "status", "value", "day_hash"], controls.export_rows(db, start, end)),
            "audit_digests.csv": _csv(["day", "rows", "last_id", "prev", "digest"],
                                      ([d.day.isoformat(), d.rows, d.last_id, d.prev, d.digest] for d in
                                       _q(db, AuditDigest).filter(AuditDigest.day >= start, AuditDigest.day <= end)
                                       .order_by(AuditDigest.day))),
            "controls_now.json": _json({"checks": controls.run_checks(db), "audit_chain": controls.quick_verify_audit(db),
-                                       "snapshot_chain": controls.verify_snapshots(db)})}
+                                       "snapshot_chain": controls.verify_snapshots(db),
+                                       "audit_row_chain": audit_chain.check(db)})}
     for kind in ("vendors", "risks", "actions", "reviews"):
         M = sec_registers.MODELS[kind]
         rows = [sec_registers.view(db, kind, r, {}) for r in _q(db, M).order_by(M.id)]
@@ -332,6 +337,8 @@ def period(start: date | None, end: date | None) -> tuple[date, date]:
 def build(db: Session, user: Employee, start: date, end: date):
     """The ZIP in a spooled temporary file, its size and the file names."""
     t0, t1 = datetime.combine(start, time.min), datetime.combine(end + timedelta(days=1), time.min)
+    from app.services import case_access
+    hidden = case_access.hidden_refs(db, user)
     reviews_csv, signed = access_reviews(db)
     ret_json, ret_runs = retention(db, t0, t1)
     parts: dict[str, bytes] = {
@@ -341,8 +348,8 @@ def build(db: Session, user: Employee, start: date, end: date):
         "two_step.csv": two_step(db),
         "admin_accounts.csv": admin_accounts(db),
         "access_reviews.csv": reviews_csv, **signed,
-        "audit_log.csv": _csv(AUDIT_HEADERS, _audit_rows(db, t0, t1, False)),
-        "security_events.csv": _csv(AUDIT_HEADERS, _audit_rows(db, t0, t1, True)),
+        "audit_log.csv": _csv(AUDIT_HEADERS, _audit_rows(db, t0, t1, False, hidden)),
+        "security_events.csv": _csv(AUDIT_HEADERS, _audit_rows(db, t0, t1, True, hidden)),
         "sign_ins.csv": sign_ins(db, t0, t1),
         "backups.json": backups(db),
         "encryption.json": encryption(db),

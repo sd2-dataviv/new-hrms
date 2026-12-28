@@ -77,10 +77,33 @@ def log_failure(db: Session, action: str, performed_by: int | None = None, **kw)
     log_action(db, action, performed_by, status=STATUS_FAILURE, **kw)
 
 
+_seen: dict = {}                  # §77: (action, viewer, what) -> when it was last logged (this process)
+_SEEN_MAX = 5000
+
+
+def log_view_once(db: Session, action: str, viewer_id: int | None, what, minutes: int = 10, **kw) -> bool:
+    """§77: a view of a photo logged at most once per viewer and item in `minutes` (Camera Log thumbnails and the
+    1-second camera snapshot would otherwise write a row per request). True when a row was written."""
+    import time
+    now, key = time.monotonic(), (action, viewer_id, str(what))
+    last = _seen.get(key)
+    if last is not None and now - last < minutes * 60:
+        return False
+    if len(_seen) > _SEEN_MAX:
+        for k in [k for k, t in _seen.items() if now - t >= minutes * 60]:
+            _seen.pop(k, None)
+    _seen[key] = now
+    log_action(db, action, viewer_id, **kw)
+    return True
+
+
 def trim_audit(db: Session, before, keep_resource_ids: list[str]) -> int:
     """Audit rows older than `before` removed, except those about these people (legal hold). §66 phase 6: on
     PostgreSQL only through hrms_audit_trim() (the app's login can't delete audit rows; 7-year floor)."""
     from sqlalchemy import text
+
+    from app.services import audit_chain
+    audit_chain.record_trim(db, before, keep_resource_ids)      # §78 H: the anchor, in the same transaction
     if db.get_bind().dialect.name == "postgresql":
         n = db.execute(text("SELECT hrms_audit_trim(:b, CAST(:k AS text[]))"),
                        {"b": before, "k": list(keep_resource_ids)}).scalar()

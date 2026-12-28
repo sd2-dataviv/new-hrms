@@ -4,24 +4,27 @@ Phase 10 C: delegation, approval SLAs and automations.
   GET    /workflow/delegations                  mine (given and received); HR: all
   POST   /workflow/delegations                  {delegate_id, start_date, end_date, note, delegator_id? (HR)}
   DELETE /workflow/delegations/{id}             revoke
-  GET/PUT /workflow/sla                         {leave|overtime|correction: {remind_hours, escalate_hours}} (HR)
+  GET/PUT /workflow/sla                         {<kind of SLA_DEFAULTS>: {remind_hours, escalate_hours}} (HR)
   POST   /workflow/sla/run                      run the reminders now (HR)
   GET    /workflow/events                       the events rules can react to, with example fields
   GET/POST /workflow/automations, PUT/DELETE /workflow/automations/{id}, GET /workflow/automations/{id}/runs (HR)
+  §78 A: GET/POST /workflow/routes, PUT/DELETE /workflow/routes/{id}, POST /workflow/routes/preview (HR);
+         GET /workflow/flows?kind=&ids= and /workflow/flows/{kind}/{item_id}: a routed request's steps (its viewers)
 """
 from datetime import date, datetime
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import require_admin, require_permission
+from app.core.dependencies import get_current_user, require_admin, require_permission
 from app.core.permissions import TEAM_TIMESHEET_APPROVE
+from app.models.approval_route import ApprovalFlow, ApprovalRoute
 from app.models.employee import Employee
 from app.models.workflow import ApprovalDelegation, AutomationRule, AutomationRun
-from app.services import webhooks, workflow
+from app.services import approval_routes, org_scope, webhooks, workflow
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/workflow", tags=["Workflow"])
@@ -185,8 +188,13 @@ class SlaIn(BaseModel):
     leave: Optional[dict[str, int]] = None
     overtime: Optional[dict[str, int]] = None
     correction: Optional[dict[str, int]] = None
+    expense: Optional[dict[str, int]] = None              # §78 A: these five were dropped before (bug)
+    expense_hr: Optional[dict[str, int]] = None
+    travel: Optional[dict[str, int]] = None
+    travel_hr: Optional[dict[str, int]] = None
+    headcount_plan: Optional[dict[str, int]] = None
 
-    @field_validator("leave", "overtime", "correction")
+    @field_validator(*workflow.SLA_DEFAULTS)
     @classmethod
     def hours(cls, v):
         if v is None:
@@ -330,3 +338,114 @@ def rule_runs(rule_id: int, db: Session = Depends(get_db), _: Employee = Depends
     rows = (db.query(AutomationRun).filter(AutomationRun.rule_id == rule_id)
             .order_by(AutomationRun.id.desc()).limit(50).all())
     return [{"id": x.id, "event": x.event, "ok": x.ok, "detail": x.detail, "created_at": _iso(x.created_at)} for x in rows]
+
+
+# ─────────────────────────────────────────────────────────────── §78 A: approval routes
+
+class RouteIn(BaseModel):
+    kind: Literal[approval_routes.KINDS]
+    name: str = Field(..., max_length=120)
+    entity_id: Optional[StrictInt] = None             # null: every company (Group HR)
+    conditions: list[dict] = Field(default_factory=list, max_length=approval_routes.MAX_CONDITIONS)
+    steps: list[dict] = Field(..., max_length=approval_routes.MAX_STEPS)
+    priority: int = Field(100, ge=1, le=999)
+    active: bool = True
+
+
+class RouteUpdate(BaseModel):
+    name: Optional[str] = Field(None, max_length=120)
+    entity_id: Optional[StrictInt] = None
+    conditions: Optional[list[dict]] = Field(None, max_length=approval_routes.MAX_CONDITIONS)
+    steps: Optional[list[dict]] = Field(None, max_length=approval_routes.MAX_STEPS)
+    priority: Optional[int] = Field(None, ge=1, le=999)
+    active: Optional[bool] = None
+
+
+class PreviewIn(BaseModel):
+    kind: Literal[approval_routes.KINDS]
+    employee_id: StrictInt
+    facts: dict = Field(default_factory=dict)
+
+
+def _route(db: Session, route_id: int) -> ApprovalRoute:
+    r = db.get(ApprovalRoute, route_id)
+    ents = org_scope.visible_entity_ids(db)
+    if r is None or (r.entity_id is not None and ents is not None and r.entity_id not in ents):
+        raise HTTPException(404, "Route not found")
+    return r
+
+
+def _route_view(db: Session, r: ApprovalRoute) -> dict:
+    return approval_routes.route_views(db, [r])["routes"][0]
+
+
+@router.get("/routes")
+def list_routes(db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    """The routes in the order they are tried (per kind: a company's own first), and what the designer offers."""
+    return {**approval_routes.route_views(db, approval_routes.routes(db)), "meta": approval_routes.meta(db, current_user)}
+
+
+@router.post("/routes", status_code=201)
+def add_route(payload: RouteIn, request: Request, db: Session = Depends(get_db),
+              current_user: Employee = Depends(require_admin)):
+    r = approval_routes.save_route(db, current_user, payload.model_dump())
+    out = _route_view(db, r)
+    log_action(db, "approval_route_added", current_user.id, out, request=request, resource_type="approval_route",
+               resource_id=r.id)
+    return out
+
+
+@router.put("/routes/{route_id}")
+def update_route(route_id: int, payload: RouteUpdate, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    """Change a route (or only switch it on / off, or its priority). Requests on their way keep their steps."""
+    r = approval_routes.save_route(db, current_user, payload.model_dump(exclude_unset=True), _route(db, route_id))
+    out = _route_view(db, r)
+    log_action(db, "approval_route_changed", current_user.id, {**out, "changed": sorted(payload.model_fields_set)},
+               request=request, resource_type="approval_route", resource_id=r.id)
+    return out
+
+
+@router.delete("/routes/{route_id}", status_code=204)
+def delete_route(route_id: int, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    r = _route(db, route_id)
+    approval_routes.editable(db, current_user, r)
+    gone = _route_view(db, r)
+    db.delete(r)
+    db.commit()
+    log_action(db, "approval_route_deleted", current_user.id, gone, request=request, resource_type="approval_route",
+               resource_id=route_id)
+    return Response(status_code=204)
+
+
+@router.post("/routes/preview")
+def preview_route(payload: PreviewIn, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    """Try a request: an employee and the facts give the route and who decides each step (nothing is saved)."""
+    emp = db.query(Employee).filter(Employee.id == payload.employee_id).first()       # within the HR's scope
+    if emp is None:
+        raise HTTPException(404, "Employee not found")
+    return approval_routes.preview(db, payload.kind, emp, payload.facts)
+
+
+@router.get("/flows")
+def list_flows(kind: Literal[approval_routes.KINDS], ids: str = Query(..., max_length=2000),
+               db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    """The approval steps of these requests, for those on a route the person may see: {request id: steps}."""
+    try:
+        wanted = sorted({int(x) for x in ids.split(",") if x.strip()})[:200]
+    except ValueError:
+        raise HTTPException(422, [{"loc": ["query", "ids"], "msg": "Request ids, with a comma between",
+                                   "type": "value_error"}]) from None
+    rows = db.query(ApprovalFlow).filter(ApprovalFlow.kind == kind, ApprovalFlow.item_id.in_(wanted or [-1])).all()
+    return {str(f.item_id): approval_routes.view(db, f, current_user) for f in rows
+            if approval_routes.may_view(db, f, current_user)}
+
+
+@router.get("/flows/{kind}/{item_id}")
+def get_flow(kind: Literal[approval_routes.KINDS], item_id: int, db: Session = Depends(get_db),
+             current_user: Employee = Depends(get_current_user)):
+    f = approval_routes.flow_of(db, kind, item_id)
+    if f is None or not approval_routes.may_view(db, f, current_user):
+        raise HTTPException(404, "This request has no approval route")
+    return approval_routes.view(db, f, current_user)

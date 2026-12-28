@@ -387,7 +387,77 @@ def check(rb, definition: dict, ds, out: dict, errors: list) -> list[str]:
 def needs_post(d: dict) -> bool:
     if any(d.get(k) for k in ("calc", "combine", "pivot", "totals")):
         return True
+    if month_span(d) is not None:
+        return True
     return any(s["field"].startswith("r__") for s in d.get("sort", []))
+
+
+# ─────────────────────────────────────────────────────────────── §78: every month, 0 without rows
+
+MAX_FILL_MONTHS = 120
+FILL_OPS = ("relative", "between", "on")
+
+
+def month_span(d: dict) -> tuple[int, str] | None:
+    """(the group's position, its date field) of a report grouped by a month whose filters (all of them) fix a
+    date range on that field: its months without rows are shown with 0."""
+    filters = d.get("filters") or []
+    if d.get("match", "all") != "all" and len(filters) > 1:
+        return None
+    for i, g in enumerate(d.get("group_by") or []):
+        if g.get("bucket") == "month" and any(x.get("field") == g.get("field") and x.get("op") in FILL_OPS
+                                              for x in filters):
+            return i, g["field"]
+    return None
+
+
+def _months(a: date, b: date) -> list[str]:
+    out, y, m = [], a.year, a.month
+    while (y, m) <= (b.year, b.month):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def fill_months(rb, d: dict, columns: list, rows: list[list], today) -> list[list]:
+    """The missing months (for each value of the other group), counts and totals 0, in the report's order."""
+    span = month_span(d)
+    if span is None:
+        return rows
+    pos, fld = span
+    lo = hi = None
+    for x in d["filters"]:
+        if x["field"] != fld or x["op"] not in FILL_OPS:
+            continue
+        v = x.get("value")
+        a, b = (rb.period(v, today) if x["op"] == "relative" else
+                (date.fromisoformat(v[0]), date.fromisoformat(v[1])) if x["op"] == "between" else
+                (date.fromisoformat(v), date.fromisoformat(v)))
+        lo, hi = (a, b) if lo is None else (max(lo, a), min(hi, b))
+    if lo is None or lo > hi:
+        return rows
+    months = _months(lo, hi)
+    n = len(d["group_by"])
+    if len(months) > MAX_FILL_MONTHS or len(columns) < n:
+        return rows
+    other = lambda r: tuple(r[j] for j in range(n) if j != pos)  # noqa: E731
+    others = list(dict.fromkeys(other(r) for r in rows)) if n > 1 else [()]
+    have = {(r[pos], other(r)) for r in rows}
+    zero = []
+    for c, a in zip(columns[n:], d["aggregates"]):
+        zero.append((0 if c.decimals == 0 else 0.0) if a["fn"] in ("count", "count_distinct", "sum") else None)
+    added = []
+    for o in others:
+        for mth in months:
+            if (mth, o) not in have:
+                line = list(o)
+                line.insert(pos, mth)
+                added.append(line + zero)
+    if not added or len(rows) + len(added) > rb.ROW_CAP:
+        return rows
+    keys = [c.key for c in columns]
+    out = _sort_rows(rows + added, keys, [{"field": keys[j], "dir": "asc"} for j in range(n)])
+    return _sort_rows(out, keys, d["sort"]) if d.get("sort") else out
 
 
 # ─────────────────────────────────────────────────────────────── running
@@ -432,6 +502,8 @@ def post(rb, db, viewer, d: dict, *, report=None, preview=False, today=None, aud
     rows = [list(r) for r in left.rows]
     capped, masked = left.capped, list(left.masked)
     masked = [str(m) for m in masked]
+    if not capped:
+        rows = fill_months(rb, d, columns, rows, today)       # §78
 
     comb = d.get("combine")
     if comb:

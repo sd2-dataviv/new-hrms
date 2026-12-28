@@ -89,16 +89,21 @@ def _pending(db: Session):
     from app.models.org import OvertimeApproval
     from app.models.timesheet import AttendanceCorrection
     from app.services.leave_policy import short_lapsed
+    from app.services.approval_routes import open_keys
+    routed = open_keys(db)                                   # §78 A: reminded per step (approval_routes.remind)
     for r in db.query(LeaveRequest).filter(LeaveRequest.status.in_(("pending", "pending_hr"))):
-        if short_lapsed(db, r):                              # its day is over: nothing to chase
+        if short_lapsed(db, r) or ("leave", r.id) in routed:  # a short leave's day is over: nothing to chase
             continue
         yield ("leave", r.id, r.employee, r.created_at, f"leave from {r.start_date:%d %b}", r.status == "pending_hr", "/inbox")
     for r in db.query(OvertimeApproval).filter(OvertimeApproval.status == "pending"):
-        yield ("overtime", r.id, r.employee, r.created_at, f"{r.hours:g} h overtime on {r.date:%d %b}", False, "/inbox")
+        if ("overtime", r.id) not in routed:
+            yield ("overtime", r.id, r.employee, r.created_at, f"{r.hours:g} h overtime on {r.date:%d %b}", False, "/inbox")
     for c in db.query(AttendanceCorrection).filter(AttendanceCorrection.status == "pending"):
-        yield ("correction", c.id, c.employee, c.created_at, f"a correction for {c.date:%d %b}", False, "/inbox")
+        if ("correction", c.id) not in routed:
+            yield ("correction", c.id, c.employee, c.created_at, f"a correction for {c.date:%d %b}", False, "/inbox")
     from app.services import expenses
-    yield from expenses.pending_for_sla(db)
+    yield from (x for x in expenses.pending_for_sla(db) if x[0] not in ("expense", "expense_hr")
+                or ("expense", x[1]) not in routed)
     from app.services import manpower                        # 34 B: headcount plans
     yield from manpower.pending_for_sla(db)
 
@@ -137,6 +142,8 @@ def run_sla(db: Session, now: datetime | None = None) -> dict:
                                + (f" for {manager.name}" if manager and not needs_hr else "") + ".")
             db.add(ApprovalReminder(kind=kind, item_id=item_id, level=2, sent_at=now))
             sent["escalations"] += 1
+    from app.services import approval_routes                 # §78 A: routed requests, per step
+    approval_routes.remind(db, now, sla, done, sent)
     db.commit()
     from app.services import recruit_shortlist                # §70: the hiring manager's shortlist (logged there)
     recruit_shortlist.run_sla(db, now)

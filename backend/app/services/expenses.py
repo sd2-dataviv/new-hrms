@@ -643,8 +643,13 @@ def submit(db: Session, claim: ExpenseClaim, by: Employee, pay_now: bool | None 
     claim.submitted_at = datetime.utcnow()
     claim.manager_by = claim.manager_at = claim.manager_note = None
     claim.hr_by = claim.hr_at = claim.hr_note = None
+    from app.services import approval_routes                 # §78 A: a matching route takes over the steps
+    flow = approval_routes.start(db, "expense", claim, claim.employee)
+    if flow is not None:
+        claim.status = approval_routes.waiting_status(flow, "submitted")
     db.commit()
-    who = [m.id] if m else _hr_ids(db, claim.employee_id)
+    who = ([a.id for a in approval_routes.approvers_of(db, flow, claim.employee)] if flow is not None
+           else [m.id] if m else _hr_ids(db, claim.employee_id))
     _tell(db, who, "Expense claim to approve",
           f"{claim.employee.name}: {claim.title}, {_money(claim.currency, claim.total)}"
           + (f" ({len(flags)} flag{'s' if len(flags) != 1 else ''})" if flags else "") + ".",
@@ -689,6 +694,10 @@ def _needs_note(note: str | None) -> str:
 def manager_decide(db: Session, claim: ExpenseClaim, user: Employee, approve: bool, note: str | None) -> ExpenseClaim:
     if claim.status != "submitted":
         raise HTTPException(409, f"This claim is {claim.status.replace('_', ' ')}")
+    from app.services import approval_routes
+    flow = approval_routes.open_flow(db, "expense", claim.id, lock=True)      # §78 A: the route's own steps
+    if flow is not None:
+        return _routed(db, claim, flow, user, approve, note)
     if not can_manager_decide(db, user, claim.employee_id):
         raise HTTPException(403, "Only their manager decides this step")
     claim.manager_by, claim.manager_at = user.id, datetime.utcnow()
@@ -718,6 +727,10 @@ def hr_decide(db: Session, claim: ExpenseClaim, user: Employee, approve: bool, n
     if claim.status != "pending_hr":
         raise HTTPException(409, f"This claim is {claim.status.replace('_', ' ')}"
                                  + (": the manager approves it first" if claim.status == "submitted" else ""))
+    from app.services import approval_routes
+    flow = approval_routes.open_flow(db, "expense", claim.id, lock=True)      # §78 A: the route's own steps
+    if flow is not None:
+        return _routed(db, claim, flow, user, approve, note, lines, pay_now)
     if user.role != "admin":
         raise HTTPException(403, "HR or Finance decides this step")
     if user.id == claim.employee_id:
@@ -729,6 +742,40 @@ def hr_decide(db: Session, claim: ExpenseClaim, user: Employee, approve: bool, n
         _rejected(db, claim, user, claim.hr_note)
         _hook(db, "expense.decided", claim, decision="rejected")
         return claim
+    return _approved(db, claim, user, note, lines, pay_now)
+
+
+def _routed(db: Session, claim: ExpenseClaim, flow, user: Employee, approve: bool, note: str | None,
+            lines: list[dict] | None = None, pay_now: bool | None = None) -> ExpenseClaim:
+    """§78 A: a claim on an approval route. The current step's approvers decide (HR covering the person may step
+    in); the last step approves it as HR / Finance would; a step's send-back ends it."""
+    from app.services import approval_routes
+    approval_routes.check(db, flow, user)
+    now = datetime.utcnow()
+    if not approve:
+        note = _needs_note(note)
+        approval_routes.reject(db, flow, user, note)
+        if claim.status == "pending_hr":
+            claim.hr_by, claim.hr_at, claim.hr_note = user.id, now, note
+        else:
+            claim.manager_by, claim.manager_at, claim.manager_note = user.id, now, note
+        claim.status = "rejected"
+        db.commit()
+        _rejected(db, claim, user, note)
+        _hook(db, "expense.decided", claim, decision="rejected")
+    elif not approval_routes.approve(db, flow, user, note):
+        claim.manager_by, claim.manager_at, claim.manager_note = user.id, now, (note or "").strip()[:500] or None
+        claim.status = approval_routes.waiting_status(flow, "submitted")
+        db.commit()
+    else:
+        _approved(db, claim, user, note, lines, pay_now)
+    approval_routes.announce(db, flow, user)
+    return claim
+
+
+def _approved(db: Session, claim: ExpenseClaim, user: Employee, note: str | None, lines: list[dict] | None = None,
+              pay_now: bool | None = None) -> ExpenseClaim:
+    """The claim approved, a line cut with its reason; what it pays after a travel advance; the person told."""
     by_id = {ln.id: ln for ln in claim.lines}
     for i, cut in enumerate(lines or []):
         ln = by_id.get(cut.get("line_id"))
@@ -790,6 +837,8 @@ def cancel(db: Session, claim: ExpenseClaim, user: Employee) -> ExpenseClaim:
     if user.id != claim.employee_id and user.role != "admin":
         raise HTTPException(403, "Only the person who claimed it, or HR")
     claim.status = "cancelled"
+    from app.services import approval_routes                 # §78 A
+    approval_routes.cancel(db, "expense", claim.id, user.id)
     db.commit()
     return claim
 
@@ -1253,17 +1302,22 @@ def claim_view(db: Session, c: ExpenseClaim, viewer: Employee, full: bool = True
     out["flags_count"] = len(flags)
     if not full:
         return out
-    from app.services import bill_ocr
+    from app.services import approval_routes, bill_ocr
     badges = bill_ocr.checks(db, list(c.lines))
+    route = approval_routes.brief(db, "expense", c.id, viewer) if c.status != "draft" else None    # §78 A
+    routed = route is not None and route["status"] == "open"
     out.update(lines=[line_view(ln, badges.get(ln.id)) for ln in c.lines], flags=flags,
                manager=_who(db, c.manager_id), manager_by=_who(db, c.manager_by), manager_at=_iso(c.manager_at),
                manager_note=c.manager_note, hr_by=_who(db, c.hr_by), hr_at=_iso(c.hr_at), hr_note=c.hr_note,
+               route=route,
                can={"edit": c.status == "draft" and viewer.id == c.employee_id,
                     "submit": c.status == "draft" and viewer.id == c.employee_id,
                     "reopen": c.status == "rejected" and viewer.id == c.employee_id,
                     "cancel": c.status in (*OPEN_CLAIM, "rejected") and (viewer.id == c.employee_id or viewer.role == "admin"),
-                    "manager_decide": c.status == "submitted" and can_manager_decide(db, viewer, c.employee_id),
-                    "hr_decide": c.status == "pending_hr" and viewer.role == "admin" and viewer.id != c.employee_id})
+                    "manager_decide": c.status == "submitted" and (route["can_decide"] if routed
+                                                                   else can_manager_decide(db, viewer, c.employee_id)),
+                    "hr_decide": c.status == "pending_hr" and (route["can_decide"] if routed else
+                                                               viewer.role == "admin" and viewer.id != c.employee_id)})
     if c.status == "draft":
         out["policy"] = _policy_brief(policy_for(db, e))
     return out
@@ -1373,8 +1427,10 @@ def inbox_items(db: Session, user: Employee, hr: bool) -> list[dict]:
             deleg.append(set(delegators_for(db, user)))
         return emp.reporting_manager_id is not None and emp.reporting_manager_id in deleg[0]
 
+    from app.services.approval_routes import unrouted
     for c in (db.query(ExpenseClaim).options(joinedload(ExpenseClaim.employee))
               .filter(_waiting_for(db, user, hr, ExpenseClaim))
+              .filter(unrouted("expense", ExpenseClaim.id))          # §78 A: routed claims come from their route
               .order_by(ExpenseClaim.submitted_at).limit(300)):
         if c.employee_id == user.id:
             continue

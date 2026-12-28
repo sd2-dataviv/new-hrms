@@ -128,6 +128,7 @@ app.add_middleware(
     allow_headers=["*"],
     # The browser may read these on cross-origin calls (the reference shown on errors, edit versions, ...)
     expose_headers=["X-Request-ID", "ETag", "Retry-After", "Content-Disposition", "Idempotency-Replayed", "X-Reason",
+                    "X-Live-Session",                                          # §78 L: the live video's hang-up
                     "X-Total-Count"],
 )
 app.add_middleware(app_errors.RequestIdMiddleware)
@@ -186,6 +187,8 @@ app.include_router(app_info.public, prefix="/api")  # 34 E2: the phone app
 app.include_router(recruit_channels.router, prefix="/api")
 app.include_router(recruit_channels.public, prefix="/api")
 app.include_router(recruit_reports.router, prefix="/api")
+from app.routers import recruit_campaigns  # noqa: E402  §78 K
+app.include_router(recruit_campaigns.router, prefix="/api")
 from app.routers import gate as gate_router  # noqa: E402  Roadmap 33
 app.include_router(gate_router.router, prefix="/api")
 from app.routers import supplies as supplies_router  # noqa: E402  §76 (§66 phase 10)
@@ -221,6 +224,8 @@ from app.routers import team_efficiency as team_efficiency_router  # noqa: E402 
 app.include_router(team_efficiency_router.router, prefix="/api")
 from app.routers import discipline as discipline_router  # noqa: E402  43 B
 app.include_router(discipline_router.router, prefix="/api")
+from app.routers import case_access as case_access_router  # noqa: E402  §78 C
+app.include_router(case_access_router.router, prefix="/api")
 from app.routers import succession as succession_router  # noqa: E402  §74
 app.include_router(succession_router.router, prefix="/api")
 from app.routers import contract_wages as contract_wages_router  # noqa: E402  36 C
@@ -250,6 +255,8 @@ app.include_router(analytics_workforce.router, prefix="/api")
 app.include_router(departments.router,   prefix="/api")
 app.include_router(access_requests.router, prefix="/api")
 app.include_router(face.router,           prefix="/api")
+from app.routers import face_live as _face_live_router  # noqa: E402  §78 L
+app.include_router(_face_live_router.router, prefix="/api")
 app.include_router(locations.router,      prefix="/api")
 app.include_router(holidays.router,       prefix="/api")
 app.include_router(shifts.router,         prefix="/api")

@@ -342,6 +342,9 @@ COLUMNS = {   # the header of an empty report
 COLUMNS["stage-times"] = ["application_id", *_V, "stage", "partial",                       # §74
                           *(f"days_{s}" for s in ("applied", "screening", "hr_review", "shortlisted", "interview",
                                                   "on_hold")), "selected_on", "offer_sent_on", "accepted_on", "joined_on"]
+from app.services.recruit_campaigns import COLUMNS as _CAMPAIGN_COLUMNS, report as _by_campaign  # noqa: E402  §78 K
+REPORTS["campaigns"] = _by_campaign
+COLUMNS["campaigns"] = _CAMPAIGN_COLUMNS
 
 
 def csv_of(rows: list[dict], name: str | None = None) -> str:

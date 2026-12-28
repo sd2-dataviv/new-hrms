@@ -540,6 +540,10 @@ def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str,
             perf[key] = _rows(db, model, model.employee_id == uid)
         except (ImportError, AttributeError):
             pass
+    from app.models.performance import ReviewForm, ReviewFormVersion     # §78 V: their own self review's versions
+    mine = [r.id for r in db.query(ReviewForm.id).execution_options(skip_scope=True).filter(ReviewForm.employee_id == uid)]
+    perf["self_review_versions"] = _rows(db, ReviewFormVersion, ReviewFormVersion.form_id.in_(mine or [0]),
+                                         ReviewFormVersion.part == "self")
     data["performance.json"] = perf
 
     # documents and my own files

@@ -22,6 +22,7 @@ import LeaveRegister from '../components/LeaveRegister'
 import Tabs from '../components/Tabs'
 import { useConfirm } from '../components/hiringCommon'
 import { eligibilityText, leaveRulesText, leaveTypeName, paySplitText, useLeaveTypeNames, useLeaveTypes } from '../services/leaveTypes'
+import { RouteSteps, stepText, useFlows } from '../components/approvalSteps'
 
 const LEAVE_COLORS = {
   sick:    { bg: 'bg-red-50',    text: 'text-red-700',    bar: 'bg-red-400',    ring: 'ring-red-600/15',    icon: Thermometer },
@@ -423,6 +424,8 @@ export function HistoryTable({ employeeId, onRequest }) {
     queryKey: ['leave-history', employeeId],
     queryFn: () => api.get(`/api/leaves/history/${employeeId}`).then((r) => r.data),
   })
+  // §78 A: a leave on an approval route shows its step
+  const flows = useFlows('leave', requests.filter((r) => r.status === 'pending' || r.status === 'pending_hr').map((r) => r.id))
   // 37 A1: withdraw a pending leave, or cancel an approved one (yours before it starts; HR: anyone else's)
   const cancel = useMutation({
     mutationFn: (id) => api.put(`/api/leaves/${id}/cancel`, {}),
@@ -471,6 +474,9 @@ export function HistoryTable({ employeeId, onRequest }) {
                   {(r.status === 'pending' || r.status === 'pending_hr') && <Clock3 size={11} />}
                   {statusLabel(t, r.status)}
                 </span>
+                {stepText(t, 'lv.step', flows[r.id]) && (
+                  <div className="text-xs text-slate-600 mt-1 max-w-[220px] [overflow-wrap:anywhere]" data-testid={`leave-step-${r.id}`}>{stepText(t, 'lv.step', flows[r.id])}</div>
+                )}
                 {r.status === 'rejected' && r.decision_note && (
                   <div className="text-xs text-slate-500 mt-1 max-w-[220px]" data-testid={`leave-reject-note-${r.id}`}>{t('lv.reject_note', { note: r.decision_note })}</div>
                 )}
@@ -538,6 +544,8 @@ function PendingApprovals({ orgWide }) {
   const pending = data?.items || []
   const total = data?.total ?? pending.length
   const pages = Math.max(1, Math.ceil(total / PAGE))
+  const flows = useFlows('leave', pending.map((r) => r.id))            // §78 A: a routed leave's steps
+  const notMine = (r) => !!flows[r.id] && !flows[r.id].can_decide
   useEffect(() => { if (page > pages) setPage(pages) }, [page, pages])     // the last one on a page was decided
 
   // 38 C: HR approving past a rule (e.g. the gender warning) gives a reason; it is logged
@@ -599,7 +607,8 @@ function PendingApprovals({ orgWide }) {
               </td>
               <td className="px-4 py-3 text-slate-900 min-w-[8rem]">
                 {typeLabel(r.leave_type)}
-                {r.status === 'pending_hr' &&<div className="text-xs text-orange-700" data-testid={`pending-hr-${r.id}`}>{t('lv.mgr_ok')}</div>}
+                {r.status === 'pending_hr' && !flows[r.id] && <div className="text-xs text-orange-700" data-testid={`pending-hr-${r.id}`}>{t('lv.mgr_ok')}</div>}
+                <RouteSteps flow={flows[r.id]} testid={`pending-route-${r.id}`} />
                 {r.event_date && <div className="text-xs text-slate-500" data-testid={`pending-event-${r.id}`}>{eventText(r)}</div>}
                 {openWarnings(r) && (
                   <div className="mt-1 space-y-0.5" data-testid={`pending-warn-${r.id}`}>
@@ -625,6 +634,7 @@ function PendingApprovals({ orgWide }) {
               </td>
               <td className="px-4 py-3 text-slate-500 max-w-[160px] truncate" title={r.reason || undefined}>{r.reason || '—'}</td>
               <td className="px-4 py-3">
+                {notMine(r) ? <span className="text-xs text-slate-500" data-testid={`leave-not-mine-${r.id}`}>{t('lv.route.not_yours')}</span> : (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => {
@@ -648,6 +658,7 @@ function PendingApprovals({ orgWide }) {
                     <XCircle size={13} /> {t('lv.reject')}
                   </button>
                 </div>
+                )}
                 {overriding === r.id && (
                   <form className="mt-2 space-y-1.5 w-56" data-testid={`leave-approve-form-${r.id}`} noValidate
                     onSubmit={(e) => { e.preventDefault(); sendWhy(r) }}>

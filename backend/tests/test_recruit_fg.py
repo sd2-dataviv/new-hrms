@@ -486,6 +486,12 @@ def _dataset(db):
     c.created_at = datetime(2026, 3, 11)
     db.add(Offer(candidate_id=c.id, status="accepted", html="x", html_sha256="x", expires_at=datetime(2026, 4, 1)))
     a4.candidate_id = c.id
+    from app.models.recruit_campaign import RecruitCampaign, RecruitCampaignVacancy      # §78 K: By Campaign
+    camp = RecruitCampaign(entity_id=v.entity_id, name="March Drive", starts_on=date(2026, 3, 1),
+                           ends_on=date(2026, 3, 31), currency="INR", status="ended")
+    db.add(camp)
+    db.flush()
+    db.add(RecruitCampaignVacancy(campaign_id=camp.id, vacancy_id=v.id))
     db.commit()
     return v, boss, lead
 

@@ -170,6 +170,14 @@ def _hr(db: Session, emp: Employee | None = None) -> list[Employee]:
     return [h for h in rows if h.id in ids]
 
 
+def _hr_of(db: Session, case: ExitCase) -> list[Employee]:
+    """HR covering the person leaving; §78 C: a restricted exit's are only the HR named on it."""
+    from app.services import case_access
+    rows = _hr(db, case.employee)
+    ok = case_access.allowed(db, "exit", case.id, {h.id for h in rows})
+    return [h for h in rows if h.id in ok]
+
+
 def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None,
           event: str | None = "exit_update") -> None:
     """69: pushed as a neutral "Exit update" (event None: as an approval waiting)."""
@@ -248,7 +256,7 @@ def withdraw(db: Session, case: ExitCase, user: Employee, note: str | None) -> E
         raise HTTPException(403, "Only the employee (or HR) can withdraw it")
     case.status, case.closed_note = "withdrawn", (note or "").strip()[:300] or None
     db.commit()
-    _tell(db, [case.manager_id] + [h.id for h in _hr(db, case.employee)], "Resignation withdrawn",
+    _tell(db, [case.manager_id] + [h.id for h in _hr_of(db, case)], "Resignation withdrawn",
           f"{case.employee.name} withdrew their resignation.", f"/exits/{case.id}", user.id)
     return case
 
@@ -269,7 +277,7 @@ def acknowledge(db: Session, case: ExitCase, user: Employee, note: str | None, p
         "acknowledged", (note or "").strip()[:500] or None, proposed_last_day, datetime.utcnow()
     case.manager_id = user.id if user.role != "admin" else case.manager_id
     db.commit()
-    _tell(db, [h.id for h in _hr(db, case.employee)], "Resignation acknowledged",
+    _tell(db, [h.id for h in _hr_of(db, case)], "Resignation acknowledged",
           f"{case.employee.name}'s manager acknowledged it" + (f" and proposes {proposed_last_day:%d %b %Y}" if proposed_last_day else "")
           + ". HR approves the last day.", f"/exits/{case.id}", user.id)
     return case
@@ -344,7 +352,7 @@ def approve(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall
     _set_leaving(db, case, hr)
     db.commit()
     if case.hidden:                                    # 69: only HR knows until it is released
-        _tell(db, [h.id for h in _hr(db, case.employee) if h.id != hr.id], "Confidential exit",
+        _tell(db, [h.id for h in _hr_of(db, case) if h.id != hr.id], "Confidential exit",
               f"{case.employee.name}: a confidential exit was recorded. Security and IT steps have started; "
               "the person and their manager are told when HR releases it.", f"/exits/{case.id}", hr.id)
         return case
@@ -361,7 +369,7 @@ def _announce(db: Session, case: ExitCase, by: Employee | None) -> None:
     emp, last_day, days = case.employee, case.last_day, case.shortfall_days
     by_id = by.id if by else None
     if case.kind == "death":
-        _tell(db, [case.manager_id] + [h.id for h in _hr(db, emp) if h.id != by_id], "Exit recorded",
+        _tell(db, [case.manager_id] + [h.id for h in _hr_of(db, case) if h.id != by_id], "Exit recorded",
               f"{emp.name}: HR has recorded their death in service.", f"/exits/{case.id}", by_id)
         return
     _tell(db, [case.employee_id, case.manager_id], "Exit approved",
@@ -501,7 +509,7 @@ def end_access_now(db: Session, case: ExitCase, hr: Employee) -> ExitCase:
         j.tasks.append(JourneyTask(step_id=None, sort=0, title=title, owner=owner, type="checklist", required=True,
                                    help="End Access Now was pressed: do it today.", config={}, offset_days=0,
                                    due_date=date.today(), assignee_id=who))
-        for pid in ([who] if who else [h.id for h in _hr(db, emp)]):
+        for pid in ([who] if who else [h.id for h in _hr_of(db, case)]):
             notify(db, pid, title="Urgent exit", message=f"{emp.name}: {title.split(': ', 1)[1]}", category="task",
                    link="/journeys?tab=tasks", created_by=hr.id, commit=False, event="exit_update")
     end_access(db, case, hr)
@@ -863,7 +871,7 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     _emit(db, "employee.exited", case)
     from app.services import webhooks
     webhooks.emit(db, "employee.deactivated", webhooks.employee_data(emp))
-    _tell(db, [h.id for h in _hr(db, emp)], "Access ended", f"{emp.name}'s login and access ended (last day "
+    _tell(db, [h.id for h in _hr_of(db, case)], "Access ended", f"{emp.name}'s login and access ended (last day "
           f"{case.last_day:%d %b %Y})." + (" This confidential exit was never released: tell them yourself."
                                           if never_told else ""), f"/exits/{case.id}", by.id if by else None)
     return case
@@ -957,9 +965,11 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
            "created_at": case.created_at.isoformat() if case.created_at else None,
            "meeting": case.meeting if (hr or viewer.id == e.id) else None}
     if hr:                                                     # 69
+        from app.services import case_access
         out.update(confidential=bool(case.confidential), hidden=case.hidden,
                    released_at=case.released_at.isoformat() if case.released_at else None,
-                   next_of_kin=case.next_of_kin, notice_pay_days=case.notice_pay_days or 0)
+                   next_of_kin=case.next_of_kin, notice_pay_days=case.notice_pay_days or 0,
+                   restricted=case_access.is_restricted(db, "exit", case.id))          # §78 C
     if viewer.id == e.id and case.settlement_id:              # their F&F statement, once approved
         from app.models.compliance import FinalSettlement
         s = db.get(FinalSettlement, case.settlement_id)
@@ -1029,10 +1039,10 @@ def cancel(db: Session, case: ExitCase, hr: Employee, reason: str | None) -> Exi
         j.status = "cancelled"
     db.commit()
     if was_hidden:                                           # 69: they were never told
-        _tell(db, [h.id for h in _hr(db, emp) if h.id != hr.id], "Exit cancelled",
+        _tell(db, [h.id for h in _hr_of(db, case) if h.id != hr.id], "Exit cancelled",
               f"{emp.name}'s confidential exit was cancelled. {reason[:200]}", f"/exits/{case.id}", hr.id)
         return case
-    _tell(db, [emp.id, case.manager_id] + [h.id for h in _hr(db, emp) if h.id != hr.id], "Exit cancelled",
+    _tell(db, [emp.id, case.manager_id] + [h.id for h in _hr_of(db, case) if h.id != hr.id], "Exit cancelled",
           f"{emp.name}'s exit was cancelled: they stay. {reason[:200]}", f"/exits/{case.id}", hr.id)
     from app.services import webhooks
     webhooks.emit(db, "employee.updated", {**webhooks.employee_data(emp),

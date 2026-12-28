@@ -12,8 +12,12 @@ from app.models.employee import Employee
 router = APIRouter(prefix="/audit", tags=["Audit"])
 
 
-def masked_details(db: Session, viewer: Employee, log: AuditLog):
-    """37 A4: an employee edit's sensitive old / new values, hidden from HR who may not see them."""
+def masked_details(db: Session, viewer: Employee, log: AuditLog, hidden: set | None = None):
+    """37 A4: an employee edit's sensitive old / new values, hidden from HR who may not see them. §78 C: a restricted
+    case's rows only for the HR named on it (`hidden`: case_access.hidden_refs, when the caller has it)."""
+    from app.services import case_access
+    if (log.resource_type, log.resource_id) in (case_access.hidden_refs(db, viewer) if hidden is None else hidden):
+        return case_access.MASKED
     d = log.details
     if log.action != "employee_updated" or not isinstance(d, dict) or not isinstance(d.get("changes"), dict):
         return d
@@ -52,6 +56,8 @@ def get_audit_logs(
 
     total = q.count()
     logs = q.order_by(AuditLog.timestamp.desc()).offset(offset).limit(limit).all()
+    from app.services import case_access
+    hidden = case_access.hidden_refs(db, current_user)
 
     return {
         "total": total,
@@ -68,7 +74,7 @@ def get_audit_logs(
                 "resource_id":   log.resource_id,
                 "ip_address":    log.ip_address,
                 "user_agent":    log.user_agent,
-                "details":       masked_details(db, current_user, log),
+                "details":       masked_details(db, current_user, log, hidden),
                 "timestamp":     log.timestamp.isoformat() if log.timestamp else None,
             }
             for log in logs
@@ -95,6 +101,8 @@ def security_events(
         .limit(limit)
         .all()
     )
+    from app.services import case_access
+    hidden = case_access.hidden_refs(db, current_user)
 
     return {
         "events": [
@@ -105,7 +113,7 @@ def security_events(
                 "employee_id":  r.performed_by,
                 "ip_address":   r.ip_address,
                 "user_agent":   r.user_agent,
-                "details":      r.details,
+                "details":      masked_details(db, current_user, r, hidden),
                 "timestamp":    r.timestamp.isoformat() if r.timestamp else None,
             }
             for r in rows

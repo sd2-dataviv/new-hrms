@@ -23,6 +23,12 @@ Phase 15 B: performance review cycles.
   run_daily          reminders 3 days before, on the day and weekly after; overdue manager reviews go to the
                      manager's manager (each once: approval_reminders)
   final_ratings      {employee id: final rating} of a released cycle (15 D's merit matrix)
+  approval stages    §78: a template's stages (up to 3) run after the manager's review, copied onto the form when it
+                     is sent; each approval moves it on, the last makes it ready; a return sends it back to the manager
+                     and the stages start again on the next send. Nobody found (or only the person or the writer):
+                     HR covering the person. HR may step in on the current stage
+  versions           §78: every save and send of the self answers and the manager's review is kept; a draft by the
+                     same person within 10 minutes replaces their last draft. HR sees both parts, each author theirs
 """
 from __future__ import annotations
 
@@ -32,23 +38,30 @@ from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.employee import Employee
-from app.models.performance import (DEFAULT_GUIDELINE, MAX_PEERS, MIN_PEERS_SHOWN, PIP_LENGTHS, PIP_OUTCOMES,
-                                    PIP_PROGRESS, POTENTIALS, SCALE_5, WORKER_TYPES, CalibrationChange, PeerRequest,
-                                    Pip, ReviewCycle, ReviewForm, ReviewTemplate)
+from app.models.performance import (DEFAULT_GUIDELINE, MAX_PEERS, MAX_STAGES, MIN_PEERS_SHOWN, PIP_LENGTHS,
+                                    PIP_OUTCOMES, PIP_PROGRESS, POTENTIALS, SCALE_5, STAGE_WHO, VERSION_PARTS,
+                                    WORKER_TYPES, CalibrationChange, PeerRequest, Pip, ReviewCycle, ReviewForm,
+                                    ReviewFormVersion, ReviewTemplate)
 
 log = logging.getLogger(__name__)
 
 WORKER_PAY = ("daily", "hourly", "piece")
 LIVE = ("open", "calibration")                     # cycles where the forms are being filled in
 DONE = ("released", "acknowledged")                # forms the person may see the rating of
+UNFINISHED = ("self", "manager", "approval")       # left out at a release "without them"
 PIP_OPEN = ("pending_hr", "active", "outcome_pending")
 CHECKIN_DAYS = 14
 MIN_TENURE_DAYS = 90
-STATUS_LABEL = {"self": "Self review", "manager": "Manager review", "ready": "Ready for calibration",
-                "released": "Released", "acknowledged": "Acknowledged", "cancelled": "Left out"}
+STATUS_LABEL = {"self": "Self review", "manager": "Manager review", "approval": "In approval",
+                "ready": "Ready for calibration", "released": "Released", "acknowledged": "Acknowledged",
+                "cancelled": "Left out"}
+STAGE_WHO_LABEL = {"skip_manager": "Manager's manager", "department_head": "Department head", "hr": "HR",
+                   "people": "Named people"}
+VERSION_WINDOW = timedelta(minutes=10)
+APPROVAL_REMIND_DAYS = 3
 OUTCOME_LABEL = {"successful": "Successful", "extended": "Extended", "not_successful": "Not successful"}
 
 STAFF_COMPETENCIES = [
@@ -224,6 +237,8 @@ def save_template(db: Session, hr: Employee, t: ReviewTemplate | None, d: dict) 
     def keep(k: str, default: bool) -> bool:                # not sent: the template's own setting stays
         return bool(d[k]) if d.get(k) is not None else (bool(getattr(t, k)) if t is not None else default)
     self_review, peer_feedback = keep("self_review", True), keep("peer_feedback", kind == "staff")
+    # §78: stages may change on a template in use: a form takes them when its manager sends it
+    stages = _stages(db, d["stages"]) if d.get("stages") is not None else list(t.stages or []) if t is not None else []
     if t is not None and db.query(ReviewForm.id).filter(ReviewForm.template_id == t.id).first() is not None:
         # reviews already sent read this template: their questions and scale stay as they were
         if ((kind, gw, scale, comps, qs, self_review, peer_feedback)
@@ -237,16 +252,52 @@ def save_template(db: Session, hr: Employee, t: ReviewTemplate | None, d: dict) 
     t.scale = scale
     t.competencies, t.questions = comps, qs
     t.self_review, t.peer_feedback = self_review, peer_feedback
+    t.stages = stages or None
     if d.get("is_active") is not None:
         t.is_active = bool(d.get("is_active"))
     db.commit()
     return t
 
 
+def _stages(db: Session, raw) -> list[dict]:
+    """§78: up to 3 approval stages [{key, name, who, people}] (people only for named people)."""
+    if not isinstance(raw, list) or len(raw) > MAX_STAGES:
+        raise _err("stages", f"At most {MAX_STAGES} approval stages")
+    out, used = [], set()
+    for i, s in enumerate(raw):
+        if not isinstance(s, dict):
+            raise _err(f"stages.{i}", "A stage has a name and who approves it")
+        name = str(s.get("name") or "").strip()
+        if not 2 <= len(name) <= 40:
+            raise _err(f"stages.{i}.name", "The stage's name, 2 to 40 characters")
+        who = s.get("who") or "hr"
+        if who not in STAGE_WHO:
+            raise _err(f"stages.{i}.who", "The manager's manager, the department head, HR or named people")
+        people: list[int] = []
+        if who == "people":
+            try:
+                people = sorted({_whole(x) for x in s.get("people") or []})
+            except (TypeError, ValueError):
+                raise _err(f"stages.{i}.people", "Choose people from the list") from None
+            ok = {r[0] for r in db.query(Employee.id).execution_options(skip_scope=True).filter(
+                Employee.id.in_(people or [-1]), Employee.is_active == True,  # noqa: E712
+                Employee.role.in_(("admin", "manager")))}
+            if not people:
+                raise _err(f"stages.{i}.people", "Name at least one person")
+            if set(people) - ok:
+                raise _err(f"stages.{i}.people", "Approvers are active managers or HR people")
+        key = s.get("key") if isinstance(s.get("key"), str) and s.get("key") not in used else None
+        if key:
+            used.add(key)
+        out.append({"key": key or _slug(name, used), "name": name, "who": who, "people": people})
+    return out
+
+
 def template_view(t: ReviewTemplate) -> dict:
     return {"id": t.id, "name": t.name, "kind": t.kind, "scale": t.scale or SCALE_5, "competencies": t.competencies or [],
             "questions": t.questions or [], "goals_weight": t.goals_weight, "competency_weight": 100 - (t.goals_weight or 0),
-            "self_review": t.self_review, "peer_feedback": t.peer_feedback, "is_active": t.is_active}
+            "self_review": t.self_review, "peer_feedback": t.peer_feedback, "is_active": t.is_active,
+            "stages": t.stages or []}
 
 
 # ─────────────────────────────────────────────────────────────── cycles
@@ -443,6 +494,7 @@ def delete_cycle(db: Session, hr: Employee, c: ReviewCycle, request=None) -> Non
     if form_ids:
         db.query(PeerRequest).filter(PeerRequest.form_id.in_(form_ids)).delete(synchronize_session=False)
         db.query(CalibrationChange).filter(CalibrationChange.form_id.in_(form_ids)).delete(synchronize_session=False)
+        db.query(ReviewFormVersion).filter(ReviewFormVersion.form_id.in_(form_ids)).delete(synchronize_session=False)
         db.query(Pip).filter(Pip.form_id.in_(form_ids)).update({Pip.form_id: None}, synchronize_session=False)
         db.query(ReviewForm).filter(ReviewForm.id.in_(form_ids)).delete(synchronize_session=False)
     cid, details = c.id, {"cycle_id": c.id, "name": c.name, "forms": len(form_ids)}
@@ -493,7 +545,9 @@ def form_row(f: ReviewForm, role: str = "hr") -> dict:
     """A line in a list. The person sees their rating only after the release."""
     show = role != "self" or f.status in DONE
     c = f.cycle
+    stage = current_stage(f) if role != "self" else None
     return {"id": f.id, "status": f.status, "status_label": STATUS_LABEL.get(f.status, f.status), "worker": f.worker,
+            "approval_stage": stage.get("name") if stage else None,
             "employee": _person(f.employee),
             "cycle": {"id": c.id, "name": c.name, "status": c.status, "period_end": _iso(c.period_end),
                       "self_due": _iso(c.self_due), "manager_due": _iso(c.manager_due)} if c else None,
@@ -547,6 +601,9 @@ def role_of(db: Session, user: Employee, f: ReviewForm) -> str | None:
     e = f.employee
     if e is not None and e.department_id and e.department_id in headed_departments(db, user):
         return "head"
+    if is_approver(db, user, f) or any(h.get("by") == user.id for h in f.approval_history or []
+                                       if h.get("action") in ("approved", "returned")):
+        return "approver"                         # §78: a stage's approver (now or before)
     if db.query(PeerRequest.id).filter(PeerRequest.form_id == f.id, PeerRequest.peer_id == user.id,
                                        PeerRequest.status.in_(("approved", "answered"))).first():
         return "peer"
@@ -572,6 +629,183 @@ def can_calibrate(db: Session, user: Employee, f: ReviewForm) -> bool:
         return True
     e = f.employee
     return bool(e and e.department_id and e.department_id in headed_departments(db, user))
+
+
+# ─────────────────────────────────────────────────────────────── §78: approval stages
+
+def _round(f: ReviewForm) -> int:
+    return sum(1 for h in f.approval_history or [] if h.get("action") == "submitted")
+
+
+def current_stages(f: ReviewForm) -> list[dict]:
+    """The stages of the latest round (copied from the template when the manager sent the review)."""
+    for h in reversed(f.approval_history or []):
+        if h.get("action") == "submitted":
+            return h.get("stages") or []
+    return []
+
+
+def current_stage(f: ReviewForm) -> dict | None:
+    stages, n = current_stages(f), f.approval_step or 0
+    return stages[n - 1] if f.status == "approval" and 1 <= n <= len(stages) else None
+
+
+class _People:
+    """The managers' managers, the department heads and who is active, loaded once for many forms (any scope)."""
+
+    def __init__(self, db: Session, forms):
+        from app.models.department import Department
+        q = lambda *cols: db.query(*cols).execution_options(skip_scope=True)  # noqa: E731
+        mids = {f.manager_id or (f.employee.reporting_manager_id if f.employee is not None else None) for f in forms}
+        self.boss = dict(q(Employee.id, Employee.reporting_manager_id).filter(Employee.id.in_(mids - {None} or {-1})))
+        depts = {f.employee.department_id for f in forms if f.employee is not None} - {None}
+        self.head = dict(q(Department.id, Department.head_id).filter(Department.id.in_(depts or {-1})))
+        named = {p for f in forms for s in current_stages(f) for p in (s.get("people") or [])}
+        ids = (set(self.boss.values()) | set(self.head.values()) | named) - {None}
+        self.active = {r[0] for r in q(Employee.id).filter(Employee.id.in_(ids or {-1}),
+                                                           Employee.is_active == True)}  # noqa: E712
+
+
+def _own(f: ReviewForm, stage: dict, pp: _People) -> set[int]:
+    """The stage's own approvers (an HR stage has none), not the person nor the manager who wrote the review."""
+    who, e = stage.get("who"), f.employee
+    ids: set = set()
+    if who == "people":
+        ids = set(stage.get("people") or [])
+    elif who == "skip_manager":
+        ids = {pp.boss.get(f.manager_id or (e.reporting_manager_id if e is not None else None))}
+    elif who == "department_head" and e is not None:
+        ids = {pp.head.get(e.department_id)}
+    return (ids & pp.active) - {f.employee_id, f.manager_by}
+
+
+def _hr_decides(user: Employee) -> bool:
+    """HR with the performance area who may change things (not a read-only auditor)."""
+    from app.core.permissions import hr_role_of
+    return is_hr(user) and hr_role_of(user) != "auditor"
+
+
+def stage_approvers(db: Session, f: ReviewForm, stage: dict | None = None, pp: _People | None = None) -> set[int]:
+    """Who decides the stage: its own approvers, else HR covering the person (the writer only if nobody else)."""
+    stage = stage or current_stage(f)
+    if stage is None:
+        return set()
+    own = _own(f, stage, pp or _People(db, [f])) if stage.get("who") != "hr" else set()
+    if own:
+        return own
+    from app.services import org_scope
+    ids = set(org_scope.hr_covering(db, f.employee, "performance")) - {f.employee_id}
+    hr = {h.id for h in db.query(Employee).execution_options(skip_scope=True).filter(Employee.id.in_(ids or {-1}))
+          if _hr_decides(h)}
+    return (hr - {f.manager_by}) or hr
+
+
+def is_approver(db: Session, user: Employee, f: ReviewForm, pp: _People | None = None) -> bool:
+    stage = current_stage(f)
+    if stage is None or user.id == f.employee_id:
+        return False
+    hr = _hr_decides(user)
+    if stage.get("who") == "people" and user.id not in (stage.get("people") or []) and not hr:
+        return False                                # cheap: most people are no stage's approver
+    if stage.get("who") != "hr":
+        own = _own(f, stage, pp or _People(db, [f]))
+        if own:
+            return user.id in own
+    if not hr:                                      # an HR stage, or nobody found: HR (the session's scope applies)
+        return False
+    return user.id != f.manager_by or user.id in stage_approvers(db, f, stage, pp)
+
+
+def decider_as(db: Session, user: Employee, f: ReviewForm) -> str | None:
+    """'approver' (the stage is theirs), 'hr' (HR stepping in on it) or None."""
+    if f.status != "approval" or f.cycle is None or f.cycle.status not in LIVE or user.id == f.employee_id:
+        return None
+    if is_approver(db, user, f):
+        return "approver"
+    if _hr_decides(user) and user.id != f.manager_by:
+        return "hr"
+    return None
+
+
+def _start_approval(f: ReviewForm, user: Employee, stages: list[dict]) -> None:
+    entry = {"round": _round(f) + 1, "action": "submitted", "by": user.id, "by_name": user.name,
+             "at": _iso(datetime.utcnow()), "stages": [dict(s) for s in stages]}
+    f.approval_history = [*(f.approval_history or []), entry]
+    f.approval_step, f.status = 1, "approval"
+
+
+def _tell_stage(db: Session, f: ReviewForm, by: int | None) -> None:
+    stage = current_stage(f)
+    if stage is not None:
+        _tell(db, stage_approvers(db, f, stage), f"Review to approve: {f.employee.name}",
+              f"{f.cycle.name} · {stage['name']}", f"/performance/forms/{f.id}", by, category="approval")
+
+
+def decide_stage(db: Session, user: Employee, f: ReviewForm, approve: bool, note: str | None, request=None) -> ReviewForm:
+    if f.status != "approval":
+        raise HTTPException(409, "This review is not waiting for an approval")
+    if f.cycle.status not in LIVE:
+        raise HTTPException(409, f"This cycle is {f.cycle.status}")
+    as_ = decider_as(db, user, f)
+    if as_ is None:
+        raise HTTPException(403, "Someone else approves this stage")
+    note = (note or "").strip()
+    if not approve and len(note) < 3:
+        raise _err("note", "Tell the manager what to change: they read this")
+    stages, step = current_stages(f), f.approval_step
+    stage, link, writer = stages[step - 1], f"/performance/forms/{f.id}", f.manager_by
+    f.approval_history = [*(f.approval_history or []), {
+        "round": _round(f), "step": step, "stage": stage.get("name"), "action": "approved" if approve else "returned",
+        "by": user.id, "by_name": user.name, "as": as_, "note": note[:500] or None, "at": _iso(datetime.utcnow())}]
+    if not approve:
+        _version(db, f, "manager", user, "returned", {**_manager_data(f), "note": note[:500], "stage": stage.get("name")})
+        f.status, f.approval_step, f.manager_submitted_at, f.manager_by = "manager", None, None, None
+    elif step < len(stages):
+        f.approval_step = step + 1
+    else:
+        f.status, f.approval_step = "ready", None
+    db.commit()
+    _audit(db, "performance_stage_approved" if approve else "performance_stage_returned", user.id,
+           {"form_id": f.id, "employee_id": f.employee_id, "stage": stage.get("name"), "step": step,
+            "stepped_in": as_ == "hr", "note": note[:500] or None}, request=request, resource_id=f.id)
+    if not approve:
+        _tell(db, [writer or f.manager_id], f"Review sent back: {f.employee.name}", f"{stage.get('name')}: {note[:300]}",
+              link, user.id)
+    elif f.status == "approval":
+        _tell_stage(db, f, user.id)
+    else:
+        _tell(db, [writer or f.manager_id], f"Review approved: {f.employee.name}",
+              f"{f.cycle.name}: every stage approved, ready for calibration.", link, user.id)
+    return f
+
+
+def _since(f: ReviewForm) -> datetime | None:
+    """When the current stage started (the send, or the approval before it)."""
+    for h in reversed(f.approval_history or []):
+        if h.get("action") in ("submitted", "approved") and h.get("at"):
+            try:
+                return datetime.fromisoformat(str(h["at"]).rstrip("Z"))
+            except ValueError:
+                return None
+    return None
+
+
+def approval_view(db: Session, f: ReviewForm) -> dict | None:
+    hist = f.approval_history or []
+    stages = current_stages(f) or (f.template.stages if f.template is not None else None) or []
+    if not stages and not hist:
+        return None
+    cur = current_stage(f)
+    people = sorted(stage_approvers(db, f, cur)) if cur else []
+    names = {e.id: e.name for e in db.query(Employee).execution_options(skip_scope=True)
+             .filter(Employee.id.in_(people[:20] or [-1]))}
+    return {"step": f.approval_step if cur else None, "round": _round(f), "since": _iso(_since(f)) if cur else None,
+            "stages": [{"name": s.get("name"), "who": s.get("who"), "who_label": STAGE_WHO_LABEL.get(s.get("who"))}
+                       for s in stages],
+            "current": {"name": cur.get("name"), "who_label": STAGE_WHO_LABEL.get(cur.get("who")),
+                        "people": [{"id": i, "name": names[i]} for i in people if i in names]} if cur else None,
+            "history": [{k: h.get(k) for k in ("round", "action", "step", "stage", "by_name", "as", "note", "at")}
+                        for h in hist]}
 
 
 # ─────────────────────────────────────────────────────────────── the data panel and the score
@@ -796,7 +1030,7 @@ def _answers(t: ReviewTemplate, answers: dict | None) -> dict:
             if str(answers.get(q["key"]) or "").strip()}
 
 
-def save_self(db: Session, user: Employee, f: ReviewForm, d: dict, submit: bool) -> ReviewForm:
+def save_self(db: Session, user: Employee, f: ReviewForm, d: dict, submit: bool, request=None) -> ReviewForm:
     if user.id != f.employee_id:
         raise HTTPException(403, "Only the person fills in their self review")
     if f.status != "self" or f.cycle.status != "open":
@@ -823,8 +1057,11 @@ def save_self(db: Session, user: Employee, f: ReviewForm, d: dict, submit: bool)
                       "goal_ratings": goal_ratings, "answers": _answers(t, d.get("answers"))}
     if submit:
         f.self_submitted_at, f.status = datetime.utcnow(), "manager"
+    _version(db, f, "self", user, "submitted" if submit else "draft", _self_data(f))
     db.commit()
     if submit:
+        _audit(db, "performance_self_review", user.id, {"form_id": f.id, "employee_id": f.employee_id,
+                                                        "cycle_id": f.cycle_id}, request=request, resource_id=f.id)
         _tell(db, [f.manager_id] if f.manager_id else _hr_ids(db, f.employee_id), f"Self review in: {f.employee.name}",
               f"{f.cycle.name}: your review is next (due {_day(f.cycle.manager_due)}).", f"/performance/forms/{f.id}", user.id)
     return f
@@ -866,14 +1103,133 @@ def save_manager(db: Session, user: Employee, f: ReviewForm, d: dict, submit: bo
     f.manager_comment = comment[:5000] or None
     f.proposed_rating, f.potential = proposed, potential
     f.goals_pct, f.goals_score, f.competency_score, f.overall_score = s["goals_pct"], s["goals_score"], s["competency_score"], s["overall"]
+    stages = [dict(x) for x in (t.stages or [])]
     if submit:
-        f.manager_submitted_at, f.manager_by, f.status = datetime.utcnow(), user.id, "ready"
+        f.manager_submitted_at, f.manager_by = datetime.utcnow(), user.id
+        if stages:                                          # §78: the approval stages first
+            _start_approval(f, user, stages)
+        else:
+            f.status = "ready"
+    _version(db, f, "manager", user, "submitted" if submit else "draft", _manager_data(f))
     db.commit()
     if submit:
         _audit(db, "performance_manager_review", user.id, {"form_id": f.id, "employee_id": f.employee_id,
-                                                           "proposed_rating": proposed, "overall": s["overall"]},
+                                                           "proposed_rating": proposed, "overall": s["overall"],
+                                                           "stages": len(stages)},
                request=request, resource_id=f.id)
+        _tell_stage(db, f, user.id)
     return f
+
+
+# ─────────────────────────────────────────────────────────────── §78: versions
+
+def _self_data(f: ReviewForm) -> dict:
+    a = f.self_answers or {}
+    return {"ratings": dict(a.get("ratings") or {}), "goal_ratings": dict(a.get("goal_ratings") or {}),
+            "answers": dict(a.get("answers") or {})}
+
+
+def _manager_data(f: ReviewForm) -> dict:
+    a = f.manager_answers or {}
+    return {"ratings": dict(a.get("ratings") or {}), "answers": dict(a.get("answers") or {}),
+            "comment": f.manager_comment, "proposed_rating": f.proposed_rating, "potential": f.potential,
+            "overall": f.overall_score}
+
+
+def _version(db: Session, f: ReviewForm, part: str, user: Employee, action: str, data: dict) -> ReviewFormVersion:
+    """A new version, or (a draft by the same person within 10 minutes of their last draft) that draft again."""
+    last = (db.query(ReviewFormVersion).filter(ReviewFormVersion.form_id == f.id, ReviewFormVersion.part == part)
+            .order_by(ReviewFormVersion.number.desc()).first())
+    now = datetime.utcnow()
+    if (action == "draft" and last is not None and last.action == "draft" and last.by_id == user.id
+            and last.at is not None and now - last.at <= VERSION_WINDOW):
+        last.data, last.at = data, now
+        return last
+    v = ReviewFormVersion(form_id=f.id, part=part, number=(last.number if last is not None else 0) + 1, data=data,
+                          action=action, by_id=user.id, at=now)
+    db.add(v)
+    return v
+
+
+def version_parts(db: Session, user: Employee, f: ReviewForm) -> list[str]:
+    """HR sees both parts' history; each author their own part."""
+    if user.id == f.employee_id:
+        return ["self"]
+    if is_hr(user):
+        return list(VERSION_PARTS)
+    if can_write_manager(db, user, f) or db.query(ReviewFormVersion.id).filter(
+            ReviewFormVersion.form_id == f.id, ReviewFormVersion.part == "manager",
+            ReviewFormVersion.by_id == user.id, ReviewFormVersion.action != "returned").first():
+        return ["manager"]
+    return []
+
+
+def _part_of(db: Session, user: Employee, f: ReviewForm, part: str) -> str:
+    if part not in VERSION_PARTS:
+        raise _err("part", "Self or manager")
+    if part not in version_parts(db, user, f):
+        raise HTTPException(403, "Only HR and the author see this part's history")
+    return part
+
+
+def _version_row(v: ReviewFormVersion, names: dict) -> dict:
+    return {"id": v.id, "part": v.part, "number": v.number, "action": v.action, "at": _iso(v.at),
+            "by": {"id": v.by_id, "name": names.get(v.by_id)} if v.by_id else None, "data": v.data or {}}
+
+
+def versions(db: Session, user: Employee, f: ReviewForm) -> dict:
+    parts = version_parts(db, user, f)
+    rows = (db.query(ReviewFormVersion).filter(ReviewFormVersion.form_id == f.id,
+                                               ReviewFormVersion.part.in_(parts or ["-"]))
+            .order_by(ReviewFormVersion.part, ReviewFormVersion.number.desc()).all())
+    names = {e.id: e.name for e in db.query(Employee).execution_options(skip_scope=True)
+             .filter(Employee.id.in_({v.by_id for v in rows} - {None} or {-1}))}
+    return {"parts": {p: [_version_row(v, names) for v in rows if v.part == p] for p in parts}}
+
+
+def _fields(t: ReviewTemplate, data: dict, goals: dict) -> dict:
+    """{key: (label, value)} of a version, in the form's order."""
+    out: dict = {}
+    r, a = data.get("ratings") or {}, data.get("answers") or {}
+    for c in t.competencies or []:
+        out[f"ratings.{c['key']}"] = (c["name"], r.get(c["key"]))
+    for gid, v in sorted((data.get("goal_ratings") or {}).items(), key=lambda x: str(x[0])):
+        out[f"goal_ratings.{gid}"] = (f"Goal: {goals.get(str(gid)) or '#' + str(gid)}", v)
+    for q in t.questions or []:
+        out[f"answers.{q['key']}"] = (q["text"], a.get(q["key"]))
+    for k, label in (("comment", "Comment"), ("proposed_rating", "Proposed rating"), ("potential", "Potential"),
+                     ("overall", "Overall score"), ("note", "Sent back with")):
+        if k in data:
+            out[k] = (label, data.get(k))
+    return out
+
+
+def compare_versions(db: Session, user: Employee, f: ReviewForm, part: str, a: int, b: int) -> dict:
+    part = _part_of(db, user, f, part)
+    rows = {v.number: v for v in db.query(ReviewFormVersion).filter(
+        ReviewFormVersion.form_id == f.id, ReviewFormVersion.part == part, ReviewFormVersion.number.in_((a, b)))}
+    if a not in rows or b not in rows:
+        raise HTTPException(404, "Version not found")
+    from app.models.goal import Goal
+    gids = set()
+    for v in rows.values():
+        for k in ((v.data or {}).get("goal_ratings") or {}):
+            try:
+                gids.add(int(k))
+            except (TypeError, ValueError):
+                continue
+    goals = {str(g.id): g.title for g in db.query(Goal).filter(Goal.id.in_(gids or {-1}))}
+    fa, fb = _fields(f.template, rows[a].data or {}, goals), _fields(f.template, rows[b].data or {}, goals)
+    names = {e.id: e.name for e in db.query(Employee).execution_options(skip_scope=True)
+             .filter(Employee.id.in_({rows[a].by_id, rows[b].by_id} - {None} or {-1}))}
+    fields = []
+    for k in [*fa, *[k for k in fb if k not in fa]]:
+        label = (fa.get(k) or fb.get(k))[0]
+        va, vb = (fa.get(k) or (None, None))[1], (fb.get(k) or (None, None))[1]
+        fields.append({"key": k, "label": label, "a": va, "b": vb, "changed": va != vb})
+    meta = lambda v: {k: x for k, x in _version_row(v, names).items() if k != "data"}  # noqa: E731
+    return {"part": part, "a": meta(rows[a]), "b": meta(rows[b]), "fields": fields,
+            "changed": sum(1 for x in fields if x["changed"])}
 
 
 def ai_draft(db: Session, user: Employee, f: ReviewForm) -> str:
@@ -1026,7 +1382,7 @@ def release(db: Session, hr: Employee, c: ReviewCycle, include_incomplete: bool 
     if c.status not in LIVE:
         raise HTTPException(409, f"This cycle is {c.status}")
     forms = db.query(ReviewForm).filter(ReviewForm.cycle_id == c.id).all()
-    open_ = [f for f in forms if f.status in ("self", "manager")]
+    open_ = [f for f in forms if f.status in UNFINISHED]
     if open_ and not include_incomplete:
         raise HTTPException(409, f"{len(open_)} review{'s are' if len(open_) != 1 else ' is'} not finished. "
                                  "Finish them, or release without them.")
@@ -1037,8 +1393,8 @@ def release(db: Session, hr: Employee, c: ReviewCycle, include_incomplete: bool 
             f.final_rating = _effective(f)
             f.status, f.released_at = "released", now
             released.append(f)
-        elif f.status in ("self", "manager"):
-            f.status = "cancelled"
+        elif f.status in UNFINISHED:
+            f.status, f.approval_step = "cancelled", None
     c.status, c.released_at, c.released_by = "released", now, hr.id
     db.commit()
     for f in released:
@@ -1145,7 +1501,10 @@ def form_view(db: Session, f: ReviewForm, viewer: Employee, role: str) -> dict:
     eff = f.final_rating if f.final_rating is not None else _effective(f)
     write_mgr = can_write_manager(db, viewer, f)
     out["pip"] = {"id": pip.id, "status": pip.status} if pip and (role != "self" or pip.status != "pending_hr") else None
+    out["approval"] = approval_view(db, f) if role != "self" else None          # §78
+    decides = decider_as(db, viewer, f)
     out["can"] = {
+        "approve": decides is not None, "approve_as": decides, "versions": version_parts(db, viewer, f),
         "self_edit": role == "self" and f.status == "self" and c.status == "open",
         "nominate": role == "self" and t.peer_feedback and c.status == "open" and f.status in ("self", "manager"),
         "manager_edit": write_mgr and f.status in ("self", "manager") and c.status in LIVE,
@@ -1535,6 +1894,14 @@ def _decide_actions(base: str, note_required: bool = False) -> list[dict]:
              "note_required": note_required, "label": "Reject"}]
 
 
+def _stage_actions(fid: int) -> list[dict]:
+    """§78: approve, or send back to the manager with a comment (the Inbox's reject)."""
+    base = f"/api/performance/forms/{fid}"
+    return [{"action": "approve", "method": "POST", "path": f"{base}/approve", "needs_note": False, "label": "Approve"},
+            {"action": "reject", "method": "POST", "path": f"{base}/return", "needs_note": True, "note_required": True,
+             "label": "Send back"}]
+
+
 def inbox_items(db: Session, user: Employee) -> list[dict]:
     today = date.today()
     out: list[dict] = []
@@ -1573,6 +1940,19 @@ def inbox_items(db: Session, user: Employee) -> list[dict]:
                 out.append(_item("review", f"mgr-{f.id}", f"Review {f.employee.name}", f"{c.name} · due {_day(c.manager_due)}"
                                  + (" · self review in" if f.self_submitted_at else ""), f.employee, f.self_submitted_at or f.created_at,
                                  c.manager_due < today, f"/performance/forms/{f.id}"))
+            waiting = (db.query(ReviewForm).options(joinedload(ReviewForm.employee))
+                       .filter(ReviewForm.cycle_id.in_(live_ids), ReviewForm.status == "approval",
+                               ReviewForm.employee_id != user.id).limit(500).all())
+            pp = _People(db, waiting) if waiting else None
+            for f in waiting:
+                if not is_approver(db, user, f, pp):        # §78: the current stage's approvers
+                    continue
+                st, since = current_stage(f), _since(f)
+                out.append(_item("review", f"appr-{f.id}", f"Approve review: {f.employee.name}",
+                                 f"{live[f.cycle_id].name} · {st['name']} (stage {f.approval_step} of "
+                                 f"{len(current_stages(f))})", f.employee, since or f.manager_submitted_at,
+                                 bool(since and (datetime.utcnow() - since).days >= APPROVAL_REMIND_DAYS),
+                                 f"/performance/forms/{f.id}", _stage_actions(f.id)))
             pconds = [ReviewForm.manager_id == user.id] + ([ReviewForm.employee_id.in_(team)] if team else [])
             if hr:
                 pconds.append(ReviewForm.manager_id.is_(None))
@@ -1699,6 +2079,14 @@ def run_daily(db: Session, today: date | None = None) -> dict:
                             notify(db, pid, title=f"Review {e.name}: due {_when(c.manager_due, today)}", message=c.name,
                                    category="task", link=link, commit=False)
                         out["reminders"] += 1
+            since = _since(f) if c.status in LIVE and f.status == "approval" else None
+            if since and (today - since.date()).days >= APPROVAL_REMIND_DAYS and \
+                    _once(db, "perf_appr", f.id, _round(f) * 10 + (f.approval_step or 0)):   # §78: once per stage
+                st = current_stage(f)
+                for pid in stage_approvers(db, f, st):
+                    notify(db, pid, title=f"Review to approve: {e.name}", message=f"{c.name} · {st['name'] if st else ''}",
+                           category="task", link=link, commit=False)
+                out["reminders"] += 1
             if f.status == "released" and f.released_at:
                 for lvl in _levels(f.released_at.date() + timedelta(days=7), today):
                     if _once(db, "perf_ack", f.id, lvl):

@@ -106,6 +106,7 @@ class PayoutBatch(Base):
     file_generated_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     rejected_at       = Column(DateTime, nullable=True)
     rejected_reason   = Column(String(300), nullable=True)
+    sent_how          = Column(String(12), nullable=True)      # §78 B: manual / response / statement
 
     lines = relationship("PayoutLine", back_populates="batch", cascade="all, delete-orphan", order_by="PayoutLine.id")
     responses = relationship("PayoutResponse", back_populates="batch", cascade="all, delete-orphan",

@@ -2,7 +2,7 @@
 §66 phase 6: the running app's own database login, so the audit log is append-only for it.
 
   hrms_runtime   LOGIN, owns nothing, no superuser: SELECT / INSERT / UPDATE / DELETE on the tables, but only
-                 SELECT / INSERT on audit_logs and audit_digests; old audit rows go only through hrms_audit_trim()
+                 SELECT / INSERT on the AUDIT_TABLES; old audit rows go only through hrms_audit_trim()
                  (the migration's SECURITY DEFINER function, which refuses anything newer than 7 years)
   the owner      DATABASE_URL (hr_user, or hrms_app on the client stacks): migrations, seed and this module
 
@@ -22,7 +22,7 @@ import time
 from urllib.parse import quote, urlsplit, urlunsplit
 
 ROLE = "hrms_runtime"
-AUDIT_TABLES = ("audit_logs", "audit_digests")
+AUDIT_TABLES = ("audit_logs", "audit_digests", "audit_chain_anchors")   # §78 H: the chain's trim anchors too
 TRIM_FUNCTION = "hrms_audit_trim(timestamp without time zone, text[])"
 READY_WAIT_SECONDS = 60
 
@@ -138,7 +138,10 @@ def audit_protection(db) -> dict:
             "AND tablename = 'audit_logs'), false), "
             "has_table_privilege('audit_logs', 'UPDATE') OR has_table_privilege('audit_logs', 'DELETE') "
             "OR has_table_privilege('audit_logs', 'TRUNCATE') OR has_table_privilege('audit_digests', 'UPDATE') "
-            "OR has_table_privilege('audit_digests', 'DELETE'), "
+            "OR has_table_privilege('audit_digests', 'DELETE') "
+            "OR CASE WHEN to_regclass('public.audit_chain_anchors') IS NULL THEN false ELSE "    # §78 H
+            "has_table_privilege('audit_chain_anchors', 'UPDATE') OR has_table_privilege('audit_chain_anchors', 'DELETE') "
+            "END, "
             "EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'audit_logs_append_only' AND NOT tgisinternal)")).first()
     except Exception:  # noqa: BLE001
         db.rollback()

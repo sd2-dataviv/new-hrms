@@ -4,7 +4,8 @@
   GET /api/analytics/workforce/movement/people?...&row&column      the people behind one number
   GET /api/analytics/workforce/headcount?as_of&by&entity_id
   GET /api/analytics/workforce/people?as_of&entity_id
-  GET /api/analytics/workforce/movement.xlsx, /people.xlsx          (the download switch for custom roles)
+  GET /api/analytics/workforce/trend?from&to&entity_id                §78: opening, joiners, leavers, closing per month
+  GET /api/analytics/workforce/movement.xlsx, /people.xlsx, /trend.xlsx   (the download switch for custom roles)
 """
 from datetime import date
 from typing import Optional
@@ -63,6 +64,23 @@ def people(request: Request, as_of: date = Query(...), entity_id: Optional[int] 
     out = svc.people(db, as_of, entity_id)
     _seen(db, user, request, "people", as_of=as_of, entity_id=entity_id)
     return out
+
+
+@router.get("/trend")
+def trend(request: Request, frm: date = Query(..., alias="from"), to: date = Query(...),
+          entity_id: Optional[int] = None, db: Session = Depends(get_db), user: Employee = Depends(_hr)):
+    out = svc.trend(db, frm, to, entity_id)
+    _seen(db, user, request, "trend", frm=frm, to=to, entity_id=entity_id)
+    return out
+
+
+@router.get("/trend.xlsx")
+def trend_file(request: Request, frm: date = Query(..., alias="from"), to: date = Query(...),
+               entity_id: Optional[int] = None, db: Session = Depends(get_db), user: Employee = Depends(_hr)):
+    data = svc.trend_book(db, frm, to, entity_id)
+    _seen(db, user, request, "trend.xlsx", frm=frm, to=to, entity_id=entity_id)
+    return Response(data, media_type=XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="headcount-trend-{frm}-{to}.xlsx"'})
 
 
 @router.get("/movement.xlsx")

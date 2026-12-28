@@ -14,6 +14,7 @@ import { FormError, blobError, splitErrors, problemMessages } from '../component
 import { checkField, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 import { FieldError } from '../components/journeyCommon'
 import { fmtDay } from '../components/journeyCommon'
+import { StepRow, StepsEditor } from '../components/approvalSteps'
 import { Badge, Empty, money, useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
 import EmptyState from '../components/EmptyState'
@@ -345,22 +346,6 @@ function VsActual({ plan }) {
 
 /* ─────────────────────────────────────────────── approval levels (Group HR) */
 
-function LevelRow({ v, onChange, look, testid, onRemove, id, error }) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1.5fr_auto] items-end" data-testid={testid}>
-      <div><label className="label label-req" htmlFor={`${id}-name`}>Name</label><input id={`${id}-name`} className="input" value={v.name} maxLength={40} onChange={(e) => onChange({ ...v, name: e.target.value })}
-        {...invalidProps(`${id}-name`, error)} />
-        <FieldError id={`${id}-name-error`} text={error} /></div>
-      <div><label className="label" htmlFor={`${id}-who`}>Who approves</label>
-        <select id={`${id}-who`} className="input" value={v.who} onChange={(e) => onChange({ ...v, who: e.target.value })}>{look.who.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}</select></div>
-      <div><label className="label" htmlFor={`${id}-people`}>Also these people</label>
-        <select id={`${id}-people`} className="input" multiple size={3} value={(v.people || []).map(String)} onChange={(e) => onChange({ ...v, people: [...e.target.selectedOptions].map((o) => Number(o.value)) })}>
-          {look.approvers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-      {onRemove ? <button type="button" className="btn-secondary text-red-700 mb-0.5" onClick={onRemove} aria-label="Remove the level"><Trash2 size={15} /></button> : <span />}
-    </div>
-  )
-}
-
 function SettingsDialog({ look, onClose }) {
   const q = useQuery({ queryKey: ['manpower', 'settings'], queryFn: () => api.get('/api/manpower/settings').then((r) => r.data) })
   const [v, setV] = useState(null)
@@ -385,20 +370,25 @@ function SettingsDialog({ look, onClose }) {
     setErr('')
     save.mutate()
   }
-  const setLevel = (i, x) => { setNames((n) => ({ ...n, [i]: undefined })); setV({ ...v, levels: v.levels.map((y, j) => (j === i ? x : y)) }) }
+  // a removed level clears the names' errors; an edited one clears its own
+  const setLevels = (levels) => {
+    setNames((n) => (levels.length < v.levels.length ? {} : Object.fromEntries(Object.entries(n).filter(([k]) => k === 'over' || levels[k] === v.levels[k]))))
+    setV({ ...v, levels })
+  }
   return (
     <Modal title="Approval Levels" titleId="mp-settings-title" onClose={close} testid="mp-settings" wide>
       {q.isError && !v ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the approval levels" /> : !v ? <LoadingSpinner /> : (
         <form className="space-y-4" noValidate onSubmit={submit}>
           <p className="text-sm text-slate-600">A plan goes through these levels in order, then it is locked. A department head is the head of a department on the plan (HR if none).</p>
-          {v.levels.map((l, i) => <LevelRow key={i} id={`mp-level-${i}`} error={names[i]} v={l} look={look} testid="mp-level" onChange={(x) => setLevel(i, x)}
-            onRemove={v.levels.length > 1 ? () => { setNames({}); setV({ ...v, levels: v.levels.filter((_, j) => j !== i) }) } : null} />)}
-          {v.levels.length < 5 && <button type="button" className="btn-secondary text-sm" onClick={() => setV({ ...v, levels: [...v.levels, { name: 'Finance', who: 'finance', people: [] }] })}><Plus size={15} /> Add a Level</button>}
+          <StepsEditor value={v.levels} onChange={setLevels} whoOptions={look.who} peopleOptions={look.approvers} peopleAlways max={5}
+            idPrefix="mp-level" errors={names} rowTestid="mp-level" addLabel="Add a Level" what="level" reorder={false}
+            newStep={() => ({ name: 'Finance', who: 'finance', people: [] })} />
           <div className="border-t border-slate-100 pt-3">
             <h3 className="font-medium text-slate-900">Business Head for Requisitions</h3>
             <p className="text-sm text-slate-600 mb-2">A new-position requisition beyond the approved plan goes to this person first. HR gives the final approval.</p>
             <label className="flex items-start gap-2 text-sm mb-2"><input type="checkbox" className="mt-1" checked={!!v.every_requisition} onChange={(e) => setV({ ...v, every_requisition: e.target.checked })} data-testid="mp-every" /> Send every requisition to them first, not only those over the plan</label>
-            <LevelRow id="mp-over-level" error={names.over} v={v.over_plan} look={look} testid="mp-over-level" onChange={(x) => { setNames((n) => ({ ...n, over: undefined })); setV({ ...v, over_plan: x }) }} />
+            <StepRow id="mp-over-level" error={names.over} value={v.over_plan} whoOptions={look.who} peopleOptions={look.approvers} peopleAlways
+              testid="mp-over-level" what="level" onChange={(x) => { setNames((n) => ({ ...n, over: undefined })); setV({ ...v, over_plan: x }) }} />
           </div>
           <FormError text={err} />
           <div className="flex flex-wrap justify-end gap-2">
