@@ -301,7 +301,7 @@ def test_the_inbox_and_the_list(db):
     assert svc.inbox_items(db, a) == []                                  # the maker: nothing to approve
     rows = svc.listing(db, b)
     assert rows[0]["can_approve"] and not svc.listing(db, a)[0]["can_approve"]
-    assert rows[0]["bank"]["account"] == "000111222333"                  # full HR sees it; others get it masked
+    assert rows[0]["bank"]["account"] == "••••2333" and "bank_account" in rows[0]["can_reveal"]   # masked; Show is logged
     svc.return_(db, b, chk, "Wrong PAN")
     assert [i["kind"] for i in svc.inbox_items(db, a)] == ["payroll_check_returned"]
     assert svc.status_of(db, e.id) == {"id": chk.id, "status": "returned", "note": "Wrong PAN"}
@@ -311,3 +311,31 @@ def test_the_approve_routes_need_the_approve_switch():
     assert access_areas.need("POST", "/api/payroll/new-hires/5/approve") == ("payroll", "change", "approve")
     assert access_areas.need("POST", "/api/payroll/new-hires/approve-many") == ("payroll", "change", "approve")
     assert access_areas.need("POST", "/api/payroll/new-hires/5/return") == ("payroll", "change", None)
+
+
+def test_the_numbers_are_masked_and_each_show_is_logged(db):
+    ent, a, b = world(db)
+    e = newcomer(db)
+    chk = svc.open_for(db, e, "add", [a.id])
+    db.commit()
+    row = svc.listing(db, b)[0]
+    assert (row["bank"]["account"], row["ids"]["pan"], row["ids"]["uan"]) == ("••••2333", "••••234F", "••••0400")
+    assert row["bank"]["ifsc"] == "HDFC0000001" and row["can_reveal"] == ["bank_account", "pan", "uan"]
+    assert svc.reveal(db, b, chk, ["bank_account", "pan"]) == {"bank_account": "000111222333", "pan": "ABCDE1234F"}
+    log = db.query(AuditLog).filter(AuditLog.action == "sensitive_field_viewed").one()
+    assert log.performed_by == b.id
+    assert log.details == {"fields": ["bank_account", "pan"], "screen": "new_hires", "employee_id": e.id}
+    with pytest.raises(HttpError) as none:
+        svc.reveal(db, b, chk, ["iban"])                                  # no IBAN entered
+    assert none.value.status_code == 422
+    # Payroll access but not "See Full ID Numbers": masked, no Show; a refused Show is logged too
+    clerk = custom_person(db, "Clerk", custom_role(db, "PayView", areas={"payroll": "change"},
+                                                   switches={"sens_bank": True, "sens_tax": True}))
+    seen = svc.view(db, chk, clerk)
+    assert seen["bank"]["account"] == "••••2333" and seen["can_reveal"] == []
+    with pytest.raises(HttpError) as refused:
+        svc.reveal(db, clerk, chk, ["bank_account"])
+    assert refused.value.status_code == 403
+    assert db.query(AuditLog).filter(AuditLog.action == "sensitive_field_viewed",
+                                     AuditLog.status == "failure").count() == 1
+    assert access_areas.need("POST", f"/api/payroll/new-hires/{chk.id}/reveal")[:2] == ("payroll", "view")

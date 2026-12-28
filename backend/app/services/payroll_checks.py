@@ -27,6 +27,7 @@ from app.models.payroll_check import OPEN, PayrollCheck
 SETTINGS_KEY = "payroll_check"
 SOURCE_LABELS = {"hire": "Hired", "add": "Added", "import": "Imported", "payroll": "Found at the payroll run"}
 WAITING = "Waiting for Payroll's new-hire check"
+REVEALABLE = ("bank_account", "iban", "pan", "uan")      # masked in the list; Show gives them in full, logged
 
 
 def _err(loc: list, msg: str) -> HTTPException:
@@ -339,7 +340,9 @@ def view(db: Session, chk: PayrollCheck, viewer: Employee, names: dict | None = 
     data = {"monthly_salary": emp.monthly_salary if emp else None, "pay_rate": emp.pay_rate if emp else None,
             "bank_account": s.bank_account if s else None, "bank_ifsc": s.bank_ifsc if s else None,
             "iban": s.iban if s else None, "pan": s.pan if s else None, "uan": s.uan if s else None}
-    data = field_security.apply(db, viewer, chk.employee_id, data)
+    raw = dict(data)
+    # the ID and account numbers masked for everyone, as on the profile (§72); Payroll checks them with Show
+    data = field_security.mask_ids(viewer, chk.employee_id, field_security.apply(db, viewer, chk.employee_id, data))
     approving = chk.status == "pending"
     return {"id": chk.id, "status": chk.status, "source": chk.source, "source_label": SOURCE_LABELS.get(chk.source),
             "employee": {"id": chk.employee_id, "name": emp.name if emp else None,
@@ -357,7 +360,20 @@ def view(db: Session, chk: PayrollCheck, viewer: Employee, names: dict | None = 
             "decided_at": chk.decided_at.isoformat() + "Z" if chk.decided_at else None,
             "created_at": chk.created_at.isoformat() + "Z" if chk.created_at else None,
             "can_approve": approving and _may(viewer, chk, True), "can_return": approving and _may(viewer, chk, False),
-            "can_resubmit": chk.status == "returned" and viewer.id != chk.employee_id}
+            "can_resubmit": chk.status == "returned" and viewer.id != chk.employee_id,
+            "can_reveal": sorted(f for f in REVEALABLE
+                                 if raw.get(f) and field_security.may_reveal(db, viewer, f, chk.employee_id))}
+
+
+def reveal(db: Session, viewer: Employee, chk: PayrollCheck, fields: list[str], request=None) -> dict:
+    """A new hire's full ID and account numbers, for Payroll to check against the papers; each Show is logged."""
+    from app.models.compliance import EmployeeStatutory
+    from app.services import field_security
+    s = db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == chk.employee_id).first()
+    wanted = {f: getattr(s, f) for f in dict.fromkeys(fields) if f in REVEALABLE and s is not None and getattr(s, f)}
+    if not wanted:
+        raise HTTPException(422, "Nothing to show")
+    return field_security.reveal(db, viewer, chk.employee_id, wanted, request=request, screen="new_hires")
 
 
 def _may(viewer: Employee, chk: PayrollCheck, approving: bool) -> bool:

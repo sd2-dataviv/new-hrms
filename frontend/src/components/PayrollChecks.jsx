@@ -11,6 +11,7 @@ import { errorText, fieldErrors } from '../services/errors'
 import { confirmDiscard } from '../services/validate'
 import { plural } from '../services/plural'
 import LoadError from './LoadError'
+import RevealField from './RevealField'
 import LoadingSpinner from './LoadingSpinner'
 import EmptyState from './EmptyState'
 import { FormError } from './expenseCommon'
@@ -187,6 +188,9 @@ function CheckRow({ r, currency, me, picked, onPick, onAct }) {
   const e = r.employee || {}
   const name = e.name || `Employee ${e.id}`
   const bank = r.bank || {}
+  // the ID and account numbers come masked; Show asks for one in full (logged), to check it against the papers
+  const reveal = (field) => api.post(`/api/payroll/new-hires/${r.id}/reveal`, { fields: [field] }).then((res) => res.data[field])
+  const bankField = bank.account ? 'bank_account' : 'iban'
   const pay = payText({ pay_basis: r.pay?.basis, monthly_salary: r.pay?.monthly_salary, pay_rate: r.pay?.pay_rate, currency })
   const makers = (r.makers || []).map((m) => m.name || `#${m.id}`)
   const why = r.status !== 'pending' || r.can_approve ? null
@@ -220,7 +224,10 @@ function CheckRow({ r, currency, me, picked, onPick, onAct }) {
           {bank.mode === 'cash' ? 'Paid in cash' : bank.account || bank.iban || bank.name ? (
             <>
               {bank.name && <span className="block">{bank.name}</span>}
-              {(bank.account || bank.iban) && <span className="block font-mono text-xs" dir="ltr">{bank.account || bank.iban}</span>}
+              {(bank.account || bank.iban) && (
+                <RevealField className="text-xs" value={bank.account || bank.iban} label={`${bank.account ? 'account number' : 'IBAN'} of ${name}`}
+                  canReveal={!!r.can_reveal?.includes(bankField)} onReveal={() => reveal(bankField)} testid={`nh-bank-${r.id}`} />
+              )}
               {bank.ifsc && <span className="block text-xs text-slate-600" dir="ltr">IFSC {bank.ifsc}</span>}
             </>
           ) : missing('Not entered')}
@@ -228,8 +235,16 @@ function CheckRow({ r, currency, me, picked, onPick, onAct }) {
         <Fact label="PAN / UAN">
           {r.ids?.pan || r.ids?.uan ? (
             <>
-              {r.ids.pan && <span className="block font-mono text-xs" dir="ltr">PAN {r.ids.pan}</span>}
-              {r.ids.uan && <span className="block font-mono text-xs" dir="ltr">UAN {r.ids.uan}</span>}
+              {r.ids.pan && (
+                <span className="flex items-center gap-1 text-xs"><span className="shrink-0">PAN</span>
+                  <RevealField value={r.ids.pan} label={`PAN of ${name}`} canReveal={!!r.can_reveal?.includes('pan')}
+                    onReveal={() => reveal('pan')} testid={`nh-pan-${r.id}`} /></span>
+              )}
+              {r.ids.uan && (
+                <span className="flex items-center gap-1 text-xs"><span className="shrink-0">UAN</span>
+                  <RevealField value={r.ids.uan} label={`UAN of ${name}`} canReveal={!!r.can_reveal?.includes('uan')}
+                    onReveal={() => reveal('uan')} testid={`nh-uan-${r.id}`} /></span>
+              )}
             </>
           ) : <span className="text-slate-500">None entered</span>}
         </Fact>
