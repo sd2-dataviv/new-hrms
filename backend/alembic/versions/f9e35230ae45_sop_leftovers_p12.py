@@ -2,7 +2,7 @@
 bank statements, recruitment campaigns and the live video gateway. Additive; nothing changes until HR uses it.
 
 Revision ID: f9e35230ae45
-Revises: 752eb7d96f80
+Revises: 1a9a4798ecac
 Create Date: 2026-12-28
 """
 from typing import Sequence, Union
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = 'f9e35230ae45'
-down_revision: Union[str, None] = '752eb7d96f80'
+down_revision: Union[str, None] = '1a9a4798ecac'   # §77, at the merge
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

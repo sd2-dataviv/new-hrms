@@ -23,7 +23,7 @@ from sqlalchemy.pool import NullPool
 PG = os.environ.get("PG_TEST_URL", "")
 pytestmark = [pytest.mark.unit, pytest.mark.skipif(not PG.startswith("postgresql"), reason="PG_TEST_URL not set")]
 BACKEND = Path(__file__).resolve().parent.parent
-DOWN = "752eb7d96f80"                  # main's head before §78 (phase 11's 1a9a4798ecac once merged)
+DOWN = "1a9a4798ecac"                  # main's head before §78 (§77)
 NEW_TABLES = ("approval_routes", "approval_flows", "case_restrictions", "review_form_versions", "audit_chain_anchors",
               "bank_statements", "bank_statement_entries", "recruit_campaigns", "recruit_campaign_vacancies")
 NEW_COLUMNS = ("'stages'", "approval_step", "approval_history", "prev_hash", "row_hash", "sent_how", "campaign_id",

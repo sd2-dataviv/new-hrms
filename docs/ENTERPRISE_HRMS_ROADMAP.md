@@ -10546,3 +10546,22 @@ Nothing changes for a company until HR uses it; the audit chain and the "sent" r
   `test_p12_campaigns.py` (6), `test_p12_live_video.py` (33), `test_p12_pg.py` (7, PostgreSQL); e2e
   `frontend/e2e/p12_approval_routes.spec.js`, `p12_case_access.spec.js`, `p12_performance_reports.spec.js`,
   `p12_bank_campaigns.spec.js`, `p12_live_video.spec.js` (22 desktop tests in all).
+
+### Merge of §77, §78 and the New Hires masking fix into main (2026-12-28)
+
+§77 and §78 (both built from `0f64bac`) and `fix/new-hires-masking` were merged in that order on
+`merge/phases-11-12`; the numbers reserved for each phase held.
+- **One alembic line:** `752eb7d96f80` → `1a9a4798ecac` (§77) → `f9e35230ae45` (§78, head); §78's PostgreSQL test
+  steps down to §77's revision.
+- **Conflicts:** the roadmap and `AGENTS.md` only (each section kept). `audit_service.log_view_once` was the same
+  block in both. "campaign" words added to `/hiring` in the app notes (§78 had left that line to §77). §77's new exit
+  routes (resignation letter, extra letters) go through `_case`, so §78's per-case access covers them.
+- **Fixed at the merge:** `central_settings_57`'s read-only check of HR's Face Models tab now leaves out §78's video
+  gateway sign-in (`#gw-*`); the model's own name, URL and key stay the system root's.
+- **Checks:** unit suite 3225 passed (its 29 PostgreSQL tests run on PostgreSQL: 29 passed); `vite build` (main
+  script 1.04 MB), `check-i18n`, `check-contrast`, `build-app-map --check` (94 pages) pass; on a fresh 5205 stack the
+  full desktop suite ran 171 tests before it was stopped for time (168 passed; the 2 contract specs need 5195's data;
+  the Face Models check is fixed above), then the specs of both phases, the fix and the shared screens passed (91
+  desktop, 6 phone).
+- **Left open:** a restricted exit's letters are still listed under the person's Documents for other HR; whether the
+  video gateway's address and sign-in belong on HR's Face Models tab or in the System Console (owner's call).
