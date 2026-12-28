@@ -45,13 +45,15 @@ function useServers() {
 /* ─────────────────────────────── Cameras */
 const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
 const CAM_URL = /^(rtsp|rtsps|http|https):\/\//i
+const score = (v) => (v == null || v === '' ? '' : String(v))      // §77: a camera's own match threshold
 
 function CameraModal({ camera, onClose }) {
   const qc = useQueryClient()
   const { data: sites = [] } = useSites()
   const { data: servers = [] } = useServers()
-  const [initial] = useState(() => camera ? { name: camera.name, location_id: String(camera.location_id || ''), direction: camera.direction, url: '', server_id: camera.server_id ?? '' }
-    : { name: '', location_id: '', direction: 'entry', url: '', server_id: '' })
+  const { data: face } = useQuery({ queryKey: ['face-settings'], queryFn: () => api.get('/api/face/settings').then((r) => r.data), retry: false })
+  const [initial] = useState(() => camera ? { name: camera.name, location_id: String(camera.location_id || ''), direction: camera.direction, url: '', server_id: camera.server_id ?? '', min_score: score(camera.min_score) }
+    : { name: '', location_id: '', direction: 'entry', url: '', server_id: '', min_score: '' })
   const [form, setForm] = useState(initial)
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -62,7 +64,7 @@ function CameraModal({ camera, onClose }) {
     mutationFn: (b) => (camera ? api.put(`/api/devices/cameras/${camera.id}`, b) : api.post('/api/devices/cameras', b)).then((r) => r.data),
     onSuccess: (c) => { qc.invalidateQueries({ queryKey: ['cameras'] }); toast.success(`${c.name} saved`); onClose() },
     onError: (e) => {
-      const r = splitErrors(e, ['name', 'location_id', 'direction', 'url', 'server_id'], 'Could not save the camera')
+      const r = splitErrors(e, ['name', 'location_id', 'direction', 'url', 'server_id', 'min_score'], 'Could not save the camera')
       setErrors(r.fields); setError(r.text); focusFirstError()
     },
   })
@@ -72,13 +74,17 @@ function CameraModal({ camera, onClose }) {
       name: { required: true, label: 'Name', min: 2, max: 100 },
       location_id: { required: true, requiredText: 'Choose the site' },
       url: { required: !camera, label: 'Camera address', min: 8, max: 500 },
+      min_score: { number: true, minNum: 0.3, maxNum: 0.9 },
     })
     if (!errs.url && form.url.trim() && !CAM_URL.test(form.url.trim())) errs.url = 'The camera address starts with rtsp:// (or http:// for an MJPEG camera)'
+    if (errs.min_score) errs.min_score = 'Between 0.30 and 0.90, or empty for the company setting'
     setError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     const body = { name: form.name.trim(), location_id: Number(form.location_id), direction: form.direction }
     if (form.url.trim()) body.url = form.url.trim()
     if (!camera) body.server_id = form.server_id === '' ? null : Number(form.server_id)
+    // CameraUpdate: null clears it, so the company setting applies again
+    body.min_score = form.min_score.trim() === '' ? null : Math.round(Number(form.min_score) * 100) / 100
     save.mutate(body)
   }
   return (
@@ -107,6 +113,14 @@ function CameraModal({ camera, onClose }) {
           <input id="cam-url" className="input font-mono text-xs" maxLength={500} placeholder="rtsp://user:password@192.168.1.20:554/Streaming/Channels/101" value={form.url} onChange={(e) => set('url', e.target.value)} {...invalidProps('cam-url', errors.url)} />
           <Msg id="cam-url" text={errors.url} />
           <p className="text-xs text-slate-400 mt-1">Kept encrypted; the password is never shown again.</p></div>
+        <div><label className="label" htmlFor="cam-min-score">Match Threshold (This Camera) <span className="font-normal text-slate-500">(optional, 0.30 to 0.90)</span></label>
+          <input id="cam-min-score" type="number" min="0.3" max="0.9" step="0.01" inputMode="decimal" className="input w-full sm:w-40"
+            placeholder="Company setting" value={form.min_score}
+            onChange={(e) => set('min_score', e.target.value)} data-testid="p11-cam-min-score" {...invalidProps('cam-min-score', errors.min_score)} />
+          <Msg id="cam-min-score" text={errors.min_score} />
+          <p className="text-xs text-slate-500 mt-1">
+            Empty: the company setting{face?.match_threshold != null ? ` (${Number(face.match_threshold).toFixed(2)})` : ''} on Face Attendance. Higher means fewer wrong matches, but more people not recognised.
+          </p></div>
         <FormError text={error} testid="camera-error" />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
@@ -201,6 +215,7 @@ function Cameras() {
             </div>
             <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">Last picture {ago(c.last_frame_at)} · {plural(c.today, 'punch', 'punches')} today{c.people_now.length ? ` · in view: ${c.people_now.join(', ')}` : ''}</p>
             {c.last_seen && <p className="text-xs text-slate-700 [overflow-wrap:anywhere]" data-testid={`camera-last-${c.id}`}>Last face: <b>{c.last_seen.name}</b> at {c.last_seen.time}</p>}
+            {c.min_score != null && <p className="text-xs text-slate-500" data-testid={`p11-camera-match-${c.id}`}>Match threshold {Number(c.min_score).toFixed(2)} (this camera's own)</p>}
             {c.is_active && (
               <CameraProblem status={c.status} lastFrameAt={c.last_frame_at} nextTryAt={c.next_try_at}
                 canRetry={!!c.model_camera_id && !['server_down', 'missing'].includes(c.status?.code)}

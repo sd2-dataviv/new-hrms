@@ -3,8 +3,8 @@ import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import {
-  AlertTriangle, ArrowLeft, CalendarClock, CalendarDays, Camera, Check, CheckCircle2, ChevronRight, ClipboardList, FileSignature, Info, Loader2,
-  MapPin, Plus, RotateCcw, Send, Timer, Trash2, Upload, UserRound,
+  AlertTriangle, ArrowLeft, CalendarClock, CalendarDays, Camera, Check, CheckCircle2, ChevronRight, ClipboardList, FileSignature, FileText, Info, Loader2,
+  MapPin, Plus, RotateCcw, ScrollText, Send, Timer, Trash2, Upload, UserRound,
 } from 'lucide-react'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
@@ -13,6 +13,7 @@ import LoadError from '../components/LoadError'
 import LinkCodeStep, { PUBLIC, Problem, isGone, readSession, sayError, statusOf, useLongDate, usePayText, writeSession } from '../components/linkCommon'
 import LetterPages from '../components/LetterPages'
 import SignaturePad from '../components/SignaturePad'
+import { blobError } from '../components/expenseCommon'
 import { useI18n, LanguagePicker, fillParts } from '../i18n'
 
 /* Phase 11 C: pre-boarding, opened from the WhatsApp / SMS link on the joiner's own phone.
@@ -26,7 +27,8 @@ import { useI18n, LanguagePicker, fillParts } from '../i18n'
  *   POST .../files (multipart kind, slot, file)        documents and the 3 face photos (faces come back with a check)
  *   DELETE .../files/{id}
  *   POST .../submit                                    everything there -> HR checks it
- *   GET  .../appointment, POST .../appointment/accept  the appointment letter, once HR sent it (page images, drawn signature) */
+ *   GET  .../appointment, POST .../appointment/accept  the appointment letter, once HR sent it (page images, drawn signature)
+ *   GET  .../policies/{id}/file, POST .../ack          §77: company policies to accept before Day 1 (they never hold up sending) */
 
 const SECTIONS = ['personal', 'bank', 'ids', 'nominees', 'documents', 'faces', 'consent']
 const DONE = ['filled', 'submitted', 'verified']
@@ -961,6 +963,151 @@ function ConsentSection({ f, ctx, locked, onSaved, onNext }) {
   )
 }
 
+/* ─────────────────────────────────────────────────────────────── §77: company policies, accepted before Day 1 */
+
+const policyCount = (f) => {
+  const list = f.policies || []
+  return { total: list.length, done: list.filter((p) => p.acknowledged_at).length }
+}
+
+// On home, review and sent: the policies still to accept, and the way to them (sending to HR never waits for them)
+function PoliciesCard({ f, go, primary = false, quietWhenDone = false }) {
+  const { t } = useI18n()
+  const { total, done } = policyCount(f)
+  if (!total || (quietWhenDone && done === total)) return null
+  if (done === total) {
+    return (
+      <section className="card p-4 flex flex-wrap items-center gap-3 border-emerald-200 bg-emerald-50" data-testid="p11-join-policies">
+        <p className="me-auto min-w-0 flex items-center gap-2 text-base font-medium text-emerald-800" data-testid="p11-join-policies-count">
+          <CheckCircle2 size={20} className="shrink-0" aria-hidden="true" /> <span className="min-w-0">{t('join.pol.doneShort')}</span>
+        </p>
+        <button type="button" className="btn-secondary min-h-12 text-base" onClick={() => go('policies')} data-testid="p11-join-policies-open">
+          {t('join.pol.see')}
+        </button>
+      </section>
+    )
+  }
+  return (
+    <section className="card p-5 space-y-3 border-brand-200" aria-labelledby="join-pol-card-title" data-testid="p11-join-policies">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="join-pol-card-title" className="me-auto min-w-0 flex items-center gap-2 text-lg font-semibold">
+          <ScrollText size={20} className="shrink-0 text-brand-600" aria-hidden="true" /> {t('join.pol.title')}
+        </h2>
+        <span className="text-base text-slate-700" data-testid="p11-join-policies-count">{t('join.pol.count', { done, total })}</span>
+      </div>
+      <p className="text-base text-slate-600">{t('join.pol.intro')}</p>
+      <BigButton type="button" className={primary ? 'btn-primary' : 'btn-secondary'} onClick={() => go('policies')} data-testid="p11-join-policies-open">
+        {t('join.pol.open')}
+      </BigButton>
+    </section>
+  )
+}
+
+// One policy: its text, the PDF (fetched with the link session, never put in a URL) and "I accept"
+function PolicyCard({ p, ctx }) {
+  const { t } = useI18n()
+  const longDate = useLongDate()
+  const [err, setErr] = useState('')
+  const [opening, setOpening] = useState(false)
+  const [pdf, setPdf] = useState('')                    // the PDF, when the phone did not open a new tab by itself
+  const doneRef = useRef(null)
+  const moveFocus = useRef(false)                       // just accepted: the focus goes to "Accepted on …"
+  useEffect(() => () => { if (pdf) setTimeout(() => URL.revokeObjectURL(pdf), 60_000) }, [pdf])
+  const accept = useMutation({
+    mutationFn: () => api.post(`${ctx.base}/policies/${p.id}/ack`, {}, ctx.cfg).then((r) => r.data),
+    onSuccess: (d) => {
+      setErr('')
+      moveFocus.current = true
+      ctx.setForm((old) => (old ? { ...old, policies: (old.policies || []).map((x) => (x.id === d.id ? d : x)) } : old))
+      toast.success(t('join.pol.thanks'), { id: 'join-toast' })
+    },
+    onError: (e) => { if (ctx.linkError(e)) return; if (statusOf(e) === 404) ctx.refetch(); setErr(sayError(e, t('join.errSave'))) },
+  })
+  const openPdf = async () => {
+    setOpening(true)
+    setErr('')
+    try {
+      const r = await api.get(`${ctx.base}/policies/${p.id}/file`, { ...ctx.cfg, responseType: 'blob' })
+      const url = URL.createObjectURL(r.data)
+      if (window.open(url, '_blank')) setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      else setPdf(url)                                  // blocked after the wait: a link to tap instead
+    } catch (e) {
+      await blobError(e)                                // the answer is a Blob: read it back for the words
+      if (ctx.linkError(e)) return
+      if (statusOf(e) === 404) ctx.refetch()
+      setErr(sayError(e, t('join.pol.errPdf')))
+    } finally {
+      setOpening(false)
+    }
+  }
+  const done = !!p.acknowledged_at
+  useEffect(() => { if (done && moveFocus.current) { moveFocus.current = false; doneRef.current?.focus() } }, [done])
+  const nameId = `jpol-name-${p.id}`
+  return (
+    <li className={`card p-4 space-y-3 ${done ? 'border-emerald-200' : 'border-brand-200'}`} data-testid={`p11-join-policy-${p.id}`}>
+      <h3 id={nameId} className="flex items-start gap-2 text-lg font-semibold break-words">
+        <ScrollText size={20} className="mt-1 shrink-0 text-brand-600" aria-hidden="true" /> <bdi className="min-w-0">{p.name}</bdi>
+      </h3>
+      {p.text ? (
+        <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-300 bg-white p-4 text-base leading-relaxed whitespace-pre-line break-words focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30"
+          tabIndex={0} role="region" aria-labelledby={nameId} dir="auto" data-testid={`p11-join-policy-text-${p.id}`}>
+          {p.text}
+        </div>
+      ) : <p className="text-base text-slate-600">{t(p.has_file ? 'join.pol.inPdf' : 'join.pol.noText')}</p>}
+      {p.has_file && (pdf ? (
+        <a href={pdf} target="_blank" rel="noopener noreferrer" className="btn-primary w-full min-h-12 text-base justify-center" aria-describedby={nameId}
+          data-testid={`p11-join-policy-pdf-link-${p.id}`}>
+          <FileText size={18} aria-hidden="true" /> {t('join.pol.openPdf')}
+        </a>
+      ) : (
+        <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" onClick={openPdf} disabled={opening} aria-describedby={nameId}
+          data-testid={`p11-join-policy-pdf-${p.id}`}>
+          {opening ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <FileText size={18} aria-hidden="true" />} {opening ? t('join.opening') : t('join.pol.readPdf')}
+        </button>
+      ))}
+      <Problem text={err} testid={`p11-join-policy-error-${p.id}`} />
+      {done ? (
+        <p ref={doneRef} tabIndex={-1} className="flex items-center gap-2 text-base font-medium text-emerald-800 focus:outline-none" data-testid={`p11-join-policy-accepted-${p.id}`}>
+          <CheckCircle2 size={20} className="shrink-0" aria-hidden="true" /> {t('join.pol.accepted', { date: longDate(p.acknowledged_at) })}
+        </p>
+      ) : (
+        <BigButton type="button" pending={accept.isPending} onClick={() => { setErr(''); accept.mutate() }} aria-describedby={nameId}
+          data-testid={`p11-join-policy-accept-${p.id}`}>
+          {!accept.isPending && <Check size={20} aria-hidden="true" />} {accept.isPending ? t('join.saving') : t('join.pol.accept')}
+        </BigButton>
+      )}
+    </li>
+  )
+}
+
+function PoliciesScreen({ f, ctx, go }) {
+  const { t } = useI18n()
+  const { total, done } = policyCount(f)
+  return (
+    <section className="space-y-4" aria-labelledby="join-pol-title" data-testid="p11-join-policies-screen">
+      <button type="button" className="inline-flex items-center gap-2 min-h-12 text-base text-slate-700 hover:text-slate-900" onClick={() => go('home')}
+        data-testid="p11-join-policies-back">
+        <ArrowLeft size={20} className="rtl:rotate-180" aria-hidden="true" /> {t('join.allSteps')}
+      </button>
+      <div className="space-y-2">
+        <h2 id="join-pol-title" className="text-2xl font-semibold">{t('join.pol.title')}</h2>
+        <p className="text-base text-slate-600">{t('join.pol.intro')} {t('join.questions')}</p>
+        <p className="text-base font-medium text-brand-700" data-testid="p11-join-policies-progress">{t('join.pol.count', { done, total })}</p>
+        <Bar value={total ? done / total : 0} label={t('join.pol.count', { done, total })} />
+      </div>
+      <ul className="space-y-3">
+        {(f.policies || []).map((p) => <PolicyCard key={p.id} p={p} ctx={ctx} />)}
+      </ul>
+      {total > 0 && done === total && (
+        <p className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-base text-emerald-900" role="status" data-testid="p11-join-policies-done">
+          <CheckCircle2 size={20} className="mt-0.5 shrink-0" aria-hidden="true" /> {t('join.pol.allDone')}
+        </p>
+      )}
+      <BigButton type="button" className="btn-secondary" onClick={() => go('home')} data-testid="p11-join-policies-home">{t('join.backToSteps')}</BigButton>
+    </section>
+  )
+}
+
 /* ─────────────────────────────────────────────────────────────── one step per screen */
 
 function StepScreen({ k, keys, f, ctx, go, next }) {
@@ -1179,6 +1326,7 @@ function Home({ f, hello, keys, go }) {
           {t('join.goReview')}
         </button>
       )}
+      <PoliciesCard f={f} go={go} />
       <FirstDays items={f.schedule} />
       <p className="text-sm text-slate-500 text-center">{t('join.savedAlways')}</p>
     </div>
@@ -1237,6 +1385,7 @@ function Review({ f, keys, ctx, go }) {
       <BigButton type="button" onClick={() => submit.mutate()} pending={submit.isPending} disabled={missing.length > 0 || !toSend} data-testid="join-submit">
         {!submit.isPending && <Send size={20} aria-hidden="true" />} {submit.isPending ? t('join.sending') : t('join.sendToHr')}
       </BigButton>
+      <PoliciesCard f={f} go={go} quietWhenDone />
     </section>
   )
 }
@@ -1250,6 +1399,7 @@ function Submitted({ f, go }) {
         <p className="text-lg leading-relaxed">{t('join.submitted')}</p>
       </section>
       <AppointmentBanner f={f} go={go} />
+      <PoliciesCard f={f} go={go} primary={f.appointment?.status !== 'sent'} quietWhenDone />
       <FirstDays items={f.schedule} />
       <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" onClick={() => go('home')} data-testid="join-submitted-home">
         {t('join.backToSteps')}
@@ -1420,7 +1570,8 @@ function Portal({ token, base, session, hello, onSessionEnded, onGone }) {
   let s = screen
   if (SECTIONS.includes(s) && !keys.includes(s)) s = 'home'
   if (s === 'appointment' && !f.appointment) s = 'home'
-  if (!['home', 'review', 'submitted', 'appointment', 'signed', ...keys].includes(s)) s = 'home'
+  if (s === 'policies' && !(f.policies || []).length) s = 'home'
+  if (!['home', 'review', 'submitted', 'appointment', 'signed', 'policies', ...keys].includes(s)) s = 'home'
   const next = (k) => {
     const i = keys.indexOf(k)
     go(i >= 0 && i < keys.length - 1 ? keys[i + 1] : 'review')
@@ -1431,6 +1582,7 @@ function Portal({ token, base, session, hello, onSessionEnded, onGone }) {
   if (s === 'submitted') return <Submitted f={f} go={go} />
   if (s === 'appointment') return <AppointmentScreen token={token} session={session} ctx={ctx} go={go} onSessionEnded={onSessionEnded} onGone={onGone} />
   if (s === 'signed') return <Signed go={go} name={f.appointment?.signed_name} />
+  if (s === 'policies') return <PoliciesScreen f={f} ctx={ctx} go={go} />
   return <Home f={f} hello={hello} keys={keys} go={go} />
 }
 

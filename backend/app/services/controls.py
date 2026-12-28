@@ -387,7 +387,8 @@ def c_mfa_required(db, ctx):
     if not pol.get("mfa_required_for_hr"):
         return _r("fail", "Two-step is not required for HR", "Security settings: require two-step for HR")
     g = int(pol.get("mfa_grace_days") or 0)
-    return _r("pass" if g <= 14 else "warn", f"Required for HR, {g} days to set up")
+    who = {"hr_managers": "HR and managers", "everyone": "everyone"}.get(pol.get("mfa_required_for"), "HR")   # §77
+    return _r("pass" if g <= 14 else "warn", f"Required for {who}, {g} days to set up")
 
 
 def c_sessions(db, ctx):

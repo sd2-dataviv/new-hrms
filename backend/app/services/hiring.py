@@ -307,13 +307,15 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
                                  ("visa", ids.get("visa_no"), ids.get("visa_expiry")),
                                  ("national_id", ids.get("national_id"), None)):
         if number:
-            db.add(EmployeeIdDocument(employee_id=emp.id, kind=kind, number=str(number)[:60],
-                                      issuing_country=(ids.get("passport_country") or None) if kind == "passport" else None,
-                                      expiry_date=_parse_d(expiry), notes="From pre-boarding (Day 1)",
-                                      created_by=by.id if by else None))
+            from app.services.vault import apply_category_defaults
+            db.add(apply_category_defaults(db, EmployeeIdDocument(          # §77: restricted / review by category
+                employee_id=emp.id, kind=kind, number=str(number)[:60],
+                issuing_country=(ids.get("passport_country") or None) if kind == "passport" else None,
+                expiry_date=_parse_d(expiry), notes="From pre-boarding (Day 1)", created_by=by.id if by else None)))
     c.status, c.employee_id = "hired", emp.id
-    from app.services import joiner_documents, signer_forms
+    from app.services import joiner_documents, joiner_policies, signer_forms
     joiner_documents.at_hire(db, c, emp)                       # Phase 5: what is still owed goes to My Documents
+    joiner_policies.at_hire(db, c, emp)                        # §77: policies accepted on the join link
     signer_forms.at_hire(db, c, emp)                           # and the forms they signed to their vault
     if getattr(c, "salary_structure_id", None) and (c.pay_basis or "monthly") == "monthly":   # 26 D: as offered
         from app.models.salary import EmployeeStructure

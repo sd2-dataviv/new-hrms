@@ -32,7 +32,10 @@ CONFIDENTIAL_TYPES = ("payslip", "appraisal_letter", "promotion_letter")
 # pay access (an HR assistant) neither makes nor reads them for someone else
 PAY_DOC_TYPES = frozenset({"payslip", "appraisal_letter", "promotion_letter", "salary_revision_letter",
                            "offer_letter", "appointment_letter", "internship_offer",
-                           "employment_verification_letter"})
+                           "employment_verification_letter",
+                           "retirement_statement", "leaving_tax_statement"})       # §77
+# §77: kept for HR to file (the notice to the labour office), never released to the person
+HR_ONLY_TYPES = frozenset({"labour_office_notice"})
 
 # Documents that go stale. A bank or landlord should not accept a verification
 # letter issued a year ago. Days from issue; absent means it never expires.
@@ -605,6 +608,8 @@ def publish_document(
         raise HTTPException(status_code=400, detail="A revoked document cannot be republished — generate a new one")
     if doc.status != "draft":                               # archived = a newer version replaced it
         raise HTTPException(status_code=409, detail=f"This document is already {doc.status}: only a draft is published")
+    if doc.document_type in HR_ONLY_TYPES:
+        raise HTTPException(status_code=409, detail="This notice is for the labour office: HR files it, it is not published")
     _pay_doc_guard(doc, current_user, db, request)
 
     doc.status = "published"

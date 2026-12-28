@@ -52,6 +52,7 @@ class ProbationPolicy(Base):
     max_extension_days = Column(Integer, nullable=False, default=90)
     notice_days        = Column(Integer, nullable=False, default=15)
     decision_lead_days = Column(Integer, nullable=False, default=7)
+    early_reminder_days = Column(Integer, nullable=False, default=0)            # §77: told N days before the decision; 0 = off
     leave_after_confirmation = Column(Boolean, nullable=False, default=False)   # earned leave only once confirmed
     loans_after_confirmation = Column(Boolean, nullable=False, default=False)
     is_active          = Column(Boolean, nullable=False, default=True)

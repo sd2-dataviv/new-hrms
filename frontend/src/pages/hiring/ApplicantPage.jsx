@@ -263,13 +263,21 @@ export default function ApplicantPage() {
           <h2 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{a.name}</h2>
           <p className="text-sm text-slate-500 [overflow-wrap:anywhere]" dir="auto">{[a.phone, a.email, a.city].filter(Boolean).join(' · ') || '—'}</p>
           <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {a.internal && <Badge tone="brand" testid="p11-applicant-internal">Internal Applicant</Badge>}
             {a.pool_consent ? <Badge tone="green" testid="applicant-consent">Talent pool: agreed</Badge> : <Badge testid="applicant-consent">Talent pool: not agreed</Badge>}
             {a.former_employee_id && <Badge tone="amber">Worked here before</Badge>}
-            {a.source && <Badge>{CHANNELS[a.source] || a.source}</Badge>}
+            {a.source && !(a.internal && a.source === 'internal') && <Badge>{CHANNELS[a.source] || a.source}</Badge>}
             {a.language && a.language !== 'en' && <Badge>{ALL_LANGS.find((l) => l.code === a.language)?.english || a.language}</Badge>}
             {a.phone_verified_at && <Badge tone="green">Phone verified</Badge>}
             {(a.tags || []).map((t) => <Badge key={t} tone="brand">{t}</Badge>)}
           </div>
+          {a.internal && (
+            <p className="text-sm text-slate-600 mt-1.5 [overflow-wrap:anywhere]" data-testid="p11-applicant-internal-job">
+              Works here now: {[a.internal.designation, a.internal.department].filter(Boolean).join(', ') || 'no job title on record'}
+              {' · '}Manager: {a.internal.manager || 'none on record'}{a.internal.active ? '' : ' · no longer active'}
+              {' · '}<Link to={`/employees/${a.internal.employee_id}`} className="text-brand-700 underline" data-testid="p11-applicant-internal-profile">Open Profile</Link>
+            </p>
+          )}
           {hr && (a.delete_after || a.consent_at) && (
             <p className="text-xs text-slate-500 mt-1.5">
               {a.consent_at && `Consent ${fmtDay(a.consent_at)}${a.consent_version ? ` (v${a.consent_version})` : ''}. `}

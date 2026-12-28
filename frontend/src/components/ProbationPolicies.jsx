@@ -17,6 +17,9 @@ const NUMBERS = [
   ['max_extension_days', 'Longest extension (days)', 0, 365],
   ['notice_days', 'Notice if not confirmed (days)', 0, 180],
   ['decision_lead_days', 'Decision due (days before the end)', 0, 60],
+  // §77; a fifth item gives the field a placeholder, a p11 test id and a hint
+  ['early_reminder_days', 'Early Reminder (Days Before Decision)', 0, 60,
+    { placeholder: '14', testid: 'early-reminder', hint: '0 = off. The manager (or HR) is told once, this many days before the decision is due.' }],
 ]
 const yesNo = (v) => (v ? 'Yes' : 'No')
 const rowKey = (p) => `${p.entity_id}${p.employment_type ? `-${p.employment_type}` : ''}`
@@ -34,7 +37,8 @@ function PolicyForm({ p, onDone }) {
   const [form, setForm] = useState(() => ({
     length_days: String(p.length_days ?? ''), checkin_days: (p.checkin_days || []).join(', '),
     max_extension_days: String(p.max_extension_days ?? 0), notice_days: String(p.notice_days ?? 0),
-    decision_lead_days: String(p.decision_lead_days ?? 7), leave_after_confirmation: !!p.leave_after_confirmation,
+    decision_lead_days: String(p.decision_lead_days ?? 7), early_reminder_days: String(p.early_reminder_days ?? 0),
+    leave_after_confirmation: !!p.leave_after_confirmation,
     loans_after_confirmation: !!p.loans_after_confirmation, is_active: p.is_active !== false,
   }))
   const [errors, setErrors] = useState({})
@@ -100,12 +104,14 @@ function PolicyForm({ p, onDone }) {
             onChange={set('checkin_days')} data-testid={`${id}-checkin_days`} {...err('checkin_days')} />
           {msg('checkin_days')}
         </div>
-        {NUMBERS.slice(1).map(([k, label, lo, hi]) => (
+        {NUMBERS.slice(1).map(([k, label, lo, hi, more]) => (
           <div key={k}>
             <label htmlFor={`${id}-${k}`} className="label label-req">{label}</label>
             <input id={`${id}-${k}`} type="number" inputMode="numeric" min={lo} max={hi} step={1} className="input min-h-11 sm:min-h-0" value={form[k]}
-              onChange={set(k)} data-testid={`${id}-${k}`} {...err(k)} />
+              placeholder={more?.placeholder} onChange={set(k)} data-testid={more?.testid ? `p11-${id}-${more.testid}` : `${id}-${k}`} {...err(k)}
+              {...(more?.hint ? { 'aria-describedby': [errors[k] && `${id}-${k}-error`, `${id}-${k}-hint`].filter(Boolean).join(' ') } : {})} />
             {msg(k)}
+            {more?.hint && <p id={`${id}-${k}-hint`} className="text-xs text-slate-500 mt-1">{more.hint}</p>}
           </div>
         ))}
       </div>
@@ -142,6 +148,7 @@ function PolicyCard({ p }) {
     ['Longest extension', `${p.max_extension_days} days`],
     ['Notice if not confirmed', `${p.notice_days} days`],
     ['Decision due', `${p.decision_lead_days} days before the end`],
+    ['Early Reminder', p.early_reminder_days ? `${p.early_reminder_days} days before the decision` : 'Off'],
     ['Earned leave only after confirmation', yesNo(p.leave_after_confirmation)],
     ['Loans only after confirmation', yesNo(p.loans_after_confirmation)],
   ]

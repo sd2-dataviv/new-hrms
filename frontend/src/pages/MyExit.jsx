@@ -1,24 +1,27 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, DoorOpen, Loader2, Send, Undo2, AlertTriangle, CheckCircle2, MessageSquare, FileText, Wallet, Pencil, ClipboardList, Package, CalendarClock } from 'lucide-react'
+import { ArrowLeft, DoorOpen, Loader2, Send, Undo2, AlertTriangle, CheckCircle2, MessageSquare, FileText, Wallet, Pencil, ClipboardList, Package, CalendarClock, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
-import { errorText, fieldErrors } from '../services/errors'
+import { errorCode, errorText, fieldErrors } from '../services/errors'
 import { FieldError, errProps, fmtDay, fmtWhen, todayIso, daysBetween, letterLabel } from '../components/journeyCommon'
 import { FormError } from '../components/expenseCommon'
+import { FileButton, fileProblem } from '../components/vaultCommon'
 import { Modal } from '../components/salaryCommon'
 import { checkForm, focusFirstError } from '../services/validate'
 import {
   useExitMeta, ExitStatusBadge, ExitTimeline, SettlementStatement, OPEN_STATUSES, RATING_KEYS, shortfallText, EXIT_LETTERS, meetingWhen,
+  uploadResignationLetter, resignationLetterUrl, LetterPick,
 } from '../components/exitCommon'
 import { useI18n, fillParts } from '../i18n'
 
 /* Phase 13: my exit (any signed-in employee), reached from a discreet "Leaving the company?" link.
  *   no open exit: the resignation form (the notice and the earliest last day first), then "Are you sure?"
  *   an open exit: where it is, the dates, the manager's note, withdraw (until HR approves), the exit interview
+ *   §77: the signed resignation letter, sent after the resignation; added or replaced until HR approves
  * The server checks every rule again (one open resignation, no past last day, ...). */
 
 function useSetMyExit() {
@@ -30,9 +33,11 @@ function useSetMyExit() {
   }
 }
 
+const letterErrorText = (e, t) => (errorCode(e) === 'letter_locked' ? t('myexit.letter_locked') : errorText(e, t('myexit.letter_fail')))
+
 /* ─────────────────────────────────────────────────────────────── resign */
 
-function ResignForm({ me, labels, reasons }) {
+function ResignForm({ me, labels, reasons, onLetterError }) {
   const { t } = useI18n()
   const setExit = useSetMyExit()
   const earliest = me.earliest_last_day
@@ -40,6 +45,7 @@ function ResignForm({ me, labels, reasons }) {
   const [code, setCode] = useState('')
   const [reason, setReason] = useState('')
   const [day, setDay] = useState(earliest || '')
+  const [file, setFile] = useState(null)
   const [step, setStep] = useState('form')
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -48,8 +54,22 @@ function ResignForm({ me, labels, reasons }) {
   // the server takes at most 180 days after the notice ends
   const latest = earliest ? new Date(Date.parse(`${earliest}T00:00:00Z`) + 180 * 864e5).toISOString().slice(0, 10) : undefined
   const send = useMutation({
-    mutationFn: (body) => api.post('/api/exits/resign', body).then((r) => r.data),
-    onSuccess: (data) => { setExit(data); toast.success(t('myexit.sent')) },
+    // §77: the resignation first; a letter that fails to upload leaves it standing, to add again from the exit
+    mutationFn: async (body) => {
+      const exit = await api.post('/api/exits/resign', body).then((r) => r.data)
+      if (!file) return { exit }
+      try {
+        return { exit: await uploadResignationLetter(exit.id, file) }
+      } catch (e) {
+        return { exit, letterError: letterErrorText(e, t) }
+      }
+    },
+    onSuccess: ({ exit, letterError }) => {
+      setExit(exit)
+      onLetterError(letterError || '')
+      toast.success(t('myexit.sent'))
+      if (letterError) toast.error(t('myexit.letter_retry'))
+    },
     onError: (e) => {
       const fe = fieldErrors(e)
       const text = errorText(e, t('myexit.send_fail'))
@@ -74,6 +94,8 @@ function ResignForm({ me, labels, reasons }) {
     } else if (code === 'other' && reason.trim().length < 5) {
       errs.reason = errs.reason || t('myexit.other')
     }
+    const bad = file ? fileProblem(file, t) : ''
+    if (bad) errs.letter = bad
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
@@ -116,6 +138,27 @@ function ResignForm({ me, labels, reasons }) {
           <span>{t(early === 1 ? 'myexit.early_one' : 'myexit.early_many', { n: early })}</span>
         </p>
       )}
+      <fieldset className="space-y-2 min-w-0" data-testid="p11-rs-letter-box">
+        <legend className="label">{t('myexit.letter')} <span className="font-normal text-slate-400">{t('myexit.optional')}</span></legend>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <LetterPick id="p11-rs-letter" hint="p11-rs-letter-hint" label={file ? t('doc.f.choose_another') : t('doc.f.choose_file')} busy={send.isPending}
+            error={errors.letter} onPick={(f, bad) => { setFile(f); setErrors((er) => ({ ...er, letter: bad || undefined })) }} />
+        </div>
+        {file && (
+          <p className="text-sm text-slate-700 flex items-center gap-1.5 min-w-0" data-testid="p11-rs-letter-name">
+            <FileText size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
+            <bdi className="truncate min-w-0" title={file.name}>{file.name}</bdi>
+            <button type="button" disabled={send.isPending} data-testid="p11-rs-letter-remove"
+              className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center shrink-0"
+              onClick={() => { setFile(null); setErrors((er) => ({ ...er, letter: undefined })) }}
+              aria-label={t('myexit.letter_remove', { name: file.name })} title={t('myexit.letter_remove', { name: file.name })}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          </p>
+        )}
+        <p id="p11-rs-letter-hint" className="text-xs text-slate-500">{t('myexit.letter_hint')}</p>
+        <FieldError id="p11-rs-letter-error" text={errors.letter} />
+      </fieldset>
       {step !== 'confirm' && <FormError text={error} testid="rs-form-error" />}
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <Link to="/dashboard" className="btn-secondary min-h-11 sm:min-h-0 justify-center">{t('common.cancel')}</Link>
@@ -140,6 +183,11 @@ function ResignForm({ me, labels, reasons }) {
           <dl className="rounded-lg bg-slate-50 px-3 py-2 text-sm space-y-1">
             <div className="flex flex-wrap gap-x-2"><dt className="text-slate-500">{t('myexit.day_c')}</dt><dd className="font-medium text-slate-900">{fmtDay(day || earliest)}</dd></div>
             {code && <div className="flex flex-wrap gap-x-2"><dt className="text-slate-500">{t('myexit.reason_c')}</dt><dd className="text-slate-900">{labels.reasons[code] || code}</dd></div>}
+            {file && (
+              <div className="flex flex-wrap gap-x-2 min-w-0" data-testid="p11-rs-confirm-letter">
+                <dt className="text-slate-500">{t('myexit.letter_c')}</dt><dd className="text-slate-900 min-w-0 [overflow-wrap:anywhere]"><bdi>{file.name}</bdi></dd>
+              </div>
+            )}
             {reason.trim() && <div><dt className="sr-only">{t('myexit.words_sr')}</dt><dd className="text-slate-700 whitespace-pre-line break-words">“{reason.trim()}”</dd></div>}
           </dl>
           <FormError text={error} testid="rs-error" />
@@ -190,7 +238,58 @@ function Withdraw({ x }) {
   )
 }
 
-function StatusCard({ x, labels }) {
+/* §77: their signed letter: View any time; Add or Replace while it is with the manager (the server's rule) */
+function ResignationLetter({ x, failed, onFailed }) {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const setExit = useSetMyExit()
+  const [error, setError] = useState('')
+  const f = x.resignation_file
+  const open = x.status === 'requested' || x.status === 'acknowledged'
+  const upload = useMutation({
+    mutationFn: (file) => uploadResignationLetter(x.id, file),
+    onSuccess: (data) => { setExit(data); setError(''); onFailed(''); toast.success(t('myexit.letter_saved')) },
+    onError: (e) => {
+      const text = letterErrorText(e, t)
+      setError(text)
+      toast.error(text)
+      if (errorCode(e) === 'letter_locked') qc.invalidateQueries({ queryKey: ['my-exit'] })
+    },
+  })
+  if (!f && !open) return null
+  const pick = (file, bad) => { setError(bad); if (!bad) upload.mutate(file) }
+  return (
+    <div className="rounded-lg border border-slate-200 px-3 py-2.5 space-y-2" role="group" aria-labelledby="p11-my-letter-title" data-testid="p11-my-letter">
+      <p id="p11-my-letter-title" className="text-sm font-medium text-slate-900 flex items-center gap-1.5">
+        <FileText size={15} className="text-brand-600 shrink-0" aria-hidden="true" /> {t('myexit.letter')}
+      </p>
+      {f ? (
+        <p className="text-sm text-slate-700 min-w-0 [overflow-wrap:anywhere]" data-testid="p11-my-letter-name">
+          <bdi>{f.name}</bdi>{f.at && <span className="text-xs text-slate-500"> · {t('myexit.letter_added', { when: fmtWhen(f.at) })}</span>}
+        </p>
+      ) : (
+        <p className="text-sm text-slate-500" data-testid="p11-my-letter-none">{t('myexit.letter_none')}</p>
+      )}
+      {failed && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 space-y-0.5" role="alert" data-testid="p11-my-letter-failed">
+          <p className="font-medium">{t('myexit.letter_retry')}</p>
+          <p className="break-words">{failed}</p>
+        </div>
+      )}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start gap-2">
+        {f && <FileButton url={resignationLetterUrl(x.id)} name={f.name} title={t('myexit.letter')} testid="p11-my-letter-view" />}
+        {open && (
+          <LetterPick id="p11-my-letter-file" hint="p11-my-letter-hint" busy={upload.isPending} error={error} onPick={pick}
+            label={upload.isPending ? t('myexit.letter_uploading') : f ? t('myexit.letter_replace') : t('myexit.letter_add')} />
+        )}
+      </div>
+      {open && <p id="p11-my-letter-hint" className="text-xs text-slate-500">{t('myexit.letter_hint')}</p>}
+      <FieldError id="p11-my-letter-file-error" text={error} />
+    </div>
+  )
+}
+
+function StatusCard({ x, labels, letterError, onLetterError }) {
   const { t } = useI18n()
   const before = x.status === 'requested' || x.status === 'acknowledged'
   const resign = x.kind === 'resignation'
@@ -218,6 +317,7 @@ function StatusCard({ x, labels }) {
           <p className="text-slate-800 whitespace-pre-line break-words">“{x.manager_note}”</p>
         </div>
       )}
+      {resign && <ResignationLetter x={x} failed={letterError} onFailed={onLetterError} />}
       {x.clearance?.total > 0 && (
         <p className="text-sm text-slate-700 flex items-center gap-1.5" data-testid="my-exit-clearance">
           <ClipboardList size={14} aria-hidden="true" /> {t('myexit.clearance', { state: x.clearance.done ? t('myexit.all_done') : t('myexit.still_open', { open: x.clearance.open, total: x.clearance.total }) })}
@@ -421,7 +521,7 @@ function MeetingCard({ m }) {
 
 function LettersCard({ letters }) {
   const { t } = useI18n()
-  const ready = EXIT_LETTERS.filter(([k]) => letters?.[k])
+  const ready = EXIT_LETTERS.filter(([k, , , draft]) => !draft && letters?.[k])     // §77: HR's drafts are not theirs
   if (!ready.length) return null
   const name = (type) => { const k = `doc.letter.${type}`; const v = t(k); return v === k ? letterLabel(type) : v }
   return (
@@ -443,6 +543,7 @@ export default function MyExit() {
   const { t } = useI18n()
   const { labels, reasons } = useExitMeta()
   const q = useQuery({ queryKey: ['my-exit'], queryFn: () => api.get('/api/exits/me').then((r) => r.data) })
+  const [letterError, setLetterError] = useState('')        // §77: sent, but the letter did not upload
   const me = q.data
   const x = me?.exit
   const open = x && OPEN_STATUSES.includes(x.status)
@@ -459,7 +560,7 @@ export default function MyExit() {
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('myexit.load_error')} testId="my-exit-load-error" />
       ) : open ? (
         <>
-          <StatusCard x={x} labels={labels} />
+          <StatusCard x={x} labels={labels} letterError={letterError} onLetterError={setLetterError} />
           {x.meeting?.at && <MeetingCard m={x.meeting} />}
           <InterviewForm key={x.id} x={x} labels={labels} reasons={reasons} />
           <LettersCard letters={x.letters} />
@@ -482,7 +583,7 @@ export default function MyExit() {
               {x.created_at ? t(`myexit.prev_${x.status}_on`, { date: fmtDay(x.created_at) }) : t(`myexit.prev_${x.status}`)}{x.closed_note ? `: “${x.closed_note}”` : '.'}
             </p>
           )}
-          <ResignForm me={me} labels={labels} reasons={reasons} />
+          <ResignForm me={me} labels={labels} reasons={reasons} onLetterError={setLetterError} />
         </>
       )}
     </div>

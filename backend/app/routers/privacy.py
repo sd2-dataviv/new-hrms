@@ -14,9 +14,12 @@ Phase 17 C: privacy (DPDP Act 2023): consent, my data, retention, legal holds an
          GET  /privacy/retention/preview?days=30
          GET/POST /privacy/holds, POST /privacy/holds/{id}/release
          GET/POST /privacy/breaches, GET/PUT /privacy/breaches/{id}
+  §77    GET/POST /privacy/me/requests          my data requests (access, correction, deletion, objection, other)
+         GET/POST /privacy/requests             the register; POST /privacy/requests/{id}/act {action, note, ...}
+         POST /privacy/requests/{id}/anonymise  GET /privacy/requests/{id}/export   GET/PUT /privacy/requests/settings
 Reads are for HR (the auditor too); changes for full HR (require_privacy_hr).
 """
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -240,3 +243,111 @@ def breach(bid: int, db: Session = Depends(get_db), _: Employee = Depends(requir
 def update_breach(bid: int, body: BreachIn, db: Session = Depends(get_db),
                   current_user: Employee = Depends(require_privacy_hr)):
     return svc.breach_view(svc.save_breach(db, current_user, body.model_dump(exclude_unset=True), _breach(db, bid)))
+
+
+# ─────────────────────────────────────────────────────────────── §77: the request register
+
+class MyRequestIn(BaseModel):
+    kind: Literal["access", "correction", "deletion", "objection", "other"]
+    details: str = Field(..., min_length=5, max_length=4000)
+
+
+class RequestIn(MyRequestIn):
+    requester_name: Optional[str] = Field(None, max_length=120)
+    requester_contact: Optional[str] = Field(None, max_length=150)
+    employee_id: Optional[int] = None
+    channel: Literal["email", "letter", "in_person", "app"] = "email"
+    received_at: Optional[datetime] = None
+
+
+class ActIn(BaseModel):
+    action: Literal["start", "note", "extend", "done", "refuse"]
+    note: Optional[str] = Field(None, max_length=4000)
+    extend_to: Optional[date] = None
+    owner_id: Optional[int] = None
+
+
+class RequestSettingsIn(BaseModel):
+    days: int = Field(..., ge=1, le=90)
+
+
+def _request(db: Session, rid: int):
+    from app.models.privacy import PrivacyRequest
+    r = db.get(PrivacyRequest, rid)
+    if r is None:
+        raise HTTPException(404, "Request not found")
+    return r
+
+
+@router.get("/me/requests")
+def my_requests(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    from app.services import privacy_requests
+    return privacy_requests.mine(db, current_user)
+
+
+@router.post("/me/requests", status_code=201)
+def file_my_request(body: MyRequestIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(get_current_user)):
+    from app.services import privacy_requests
+    return privacy_requests.file_mine(db, current_user, body.kind, body.details, request=request)
+
+
+@router.get("/requests/settings")
+def request_settings(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    from app.services import privacy_requests
+    return privacy_requests.settings_of(db)
+
+
+@router.put("/requests/settings")
+def put_request_settings(body: RequestSettingsIn, request: Request, db: Session = Depends(get_db),
+                         current_user: Employee = Depends(require_privacy_hr)):
+    from app.services import privacy_requests
+    out = privacy_requests.save_settings(db, body.days)
+    log_action(db, "privacy_request_settings_changed", current_user.id, out, request=request, resource_type="settings")
+    return out
+
+
+@router.get("/requests")
+def requests_register(status: Optional[Literal["open", "done", "refused", "in_progress"]] = None,
+                      kind: Optional[str] = None, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    from app.services import privacy_requests
+    return privacy_requests.list_for_hr(db, status, kind)
+
+
+@router.post("/requests", status_code=201)
+def record_request(body: RequestIn, request: Request, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_privacy_hr)):
+    from app.services import privacy_requests
+    return privacy_requests.record(db, current_user, body.model_dump(), request=request)
+
+
+@router.get("/requests/{rid}")
+def one_request(rid: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    from app.services import privacy_requests
+    return privacy_requests.view(db, _request(db, rid))
+
+
+@router.post("/requests/{rid}/act")
+def act_on_request(rid: int, body: ActIn, request: Request, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_privacy_hr)):
+    from app.services import privacy_requests
+    return privacy_requests.act(db, _request(db, rid), current_user, body.action, body.note, body.extend_to,
+                                body.owner_id, request=request)
+
+
+@router.post("/requests/{rid}/anonymise")
+def anonymise_for_request(rid: int, request: Request, db: Session = Depends(get_db),
+                          current_user: Employee = Depends(require_privacy_hr)):
+    from app.services import privacy_requests
+    return privacy_requests.anonymise(db, _request(db, rid), current_user, request=request)
+
+
+@router.get("/requests/{rid}/export")
+def export_for_request(rid: int, request: Request, db: Session = Depends(get_db),
+                       current_user: Employee = Depends(require_privacy_hr)):
+    from app.services import privacy_requests
+    f, size, emp = privacy_requests.export_for(db, _request(db, rid), current_user, request=request)
+    name = f"data-request-{rid}-{emp.employee_code or emp.id}-{datetime.utcnow():%Y%m%d}.zip"
+    return StreamingResponse(svc.iter_file(f), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                      "Content-Length": str(size), "Cache-Control": "no-store"})

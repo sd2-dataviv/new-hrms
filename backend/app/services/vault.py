@@ -6,7 +6,10 @@ Documents (the existing employee_id_documents, extended):
                            same kind (and number) is replaced (kept as history, `superseded`); "Other" never is
   attach / verify / reject HR
   can_see(...)             the person; HR; a manager only for a document HR shared with them
-  run_daily(...)           expiry reminders 60 and 30 days before and on the day, to the person and HR, each once
+  run_daily(...)           expiry reminders 60 and 30 days before and on the day, to the person and HR, each once;
+                           §77: review reminders (30 days before and on the day) to HR
+  category_settings(...)   §77: per category "restricted by default" and "review every N months", applied to a new
+                           document by apply_category_defaults
 
 Policies (the existing hr_policies, extended):
   publish(...)             version + 1 (people in the audience must acknowledge again if require_ack)
@@ -35,6 +38,87 @@ TYPES = {"application/pdf": (b"%PDF",), "image/jpeg": (b"\xff\xd8",), "image/png
 REMIND_AT = (60, 30, 0)          # days before the expiry
 CATEGORY_LABELS = {"id": "Identity", "permit": "Visa and work permit", "licence": "Licences", "certificate": "Certificates",
                    "medical": "Medical", "other": "Other"}
+REVIEW_AT = (30, 0)              # §77: days before the review date
+CATEGORY_KEY = "vault_categories"
+
+
+def category_settings(db: Session) -> dict:
+    """§77: {category: {restricted, review_months}} for every category (defaults: not restricted, no review)."""
+    import json
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, CATEGORY_KEY)
+    try:
+        saved = json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        saved = {}
+    out = {}
+    for c in CATEGORY_LABELS:
+        s = saved.get(c) if isinstance(saved.get(c), dict) else {}
+        out[c] = {"restricted": bool(s.get("restricted")), "review_months": int(s.get("review_months") or 0)}
+    return out
+
+
+def save_category_settings(db: Session, changes: dict) -> dict:
+    import json
+    from app.models.app_setting import AppSetting
+    cur = category_settings(db)
+    errs = []
+    for c, s in (changes or {}).items():
+        if c not in CATEGORY_LABELS or not isinstance(s, dict):
+            errs.append({"loc": ["body", c], "msg": "Not a document category", "type": "value_error"})
+            continue
+        if "restricted" in s:
+            if not isinstance(s["restricted"], bool):
+                errs.append({"loc": ["body", c, "restricted"], "msg": "true or false", "type": "value_error"})
+            else:
+                cur[c]["restricted"] = s["restricted"]
+        if "review_months" in s:
+            v = s["review_months"]
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 120:
+                errs.append({"loc": ["body", c, "review_months"], "msg": "0 (no review) to 120 months",
+                             "type": "value_error"})
+            else:
+                cur[c]["review_months"] = v
+    if errs:
+        raise HTTPException(422, errs)
+    row = db.get(AppSetting, CATEGORY_KEY)
+    if row is None:
+        db.add(AppSetting(key=CATEGORY_KEY, value=json.dumps(cur)))
+    else:
+        row.value = json.dumps(cur)
+    db.commit()
+    return cur
+
+
+def _add_months(d: date, months: int) -> date:
+    y, m = divmod(d.month - 1 + months, 12)
+    year, month = d.year + y, m + 1
+    for day in (d.day, 30, 29, 28):
+        try:
+            return date(year, month, day)
+        except ValueError:
+            continue
+    return date(year, month, 28)
+
+
+def review_view(d: EmployeeIdDocument, today: date | None = None) -> dict:
+    """§77: the review date and its state (due within 30 days, overdue)."""
+    r = getattr(d, "review_date", None)
+    if not r:
+        return {"review_date": None, "review_state": None}
+    left = (r - (today or date.today())).days
+    return {"review_date": r.isoformat(), "review_state": "overdue" if left < 0 else "due" if left <= 30 else "ok"}
+
+
+def apply_category_defaults(db: Session, d: EmployeeIdDocument, settings: dict | None = None) -> EmployeeIdDocument:
+    """§77: a new document of a category set "restricted by default" is restricted; one with "review every N months"
+    gets its review date (unless one was given)."""
+    s = (settings or category_settings(db)).get(ID_DOCUMENT_CATEGORY.get(d.kind, "other"), {})
+    if s.get("restricted"):
+        d.restricted = True
+    if s.get("review_months") and not d.review_date:
+        d.review_date = _add_months(date.today(), int(s["review_months"]))
+    return d
 
 
 def _err(field: str, msg: str) -> HTTPException:
@@ -188,6 +272,7 @@ def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes, o
                              expiry_date=expiry, notes=(str(d.get("notes") or "").strip()[:300]) or None,
                              created_by=user.id, status="pending", source="employee", file_stored=f["stored"],
                              file_name=f["name"], file_type=f["type"], file_size=f["size"])
+    apply_category_defaults(db, doc)                 # §77
     db.add(doc)
     db.commit()
     from app.services import org_scope
@@ -309,6 +394,7 @@ def doc_view(d: EmployeeIdDocument, user: Employee, today: date | None = None) -
             "issue_date": d.issue_date.isoformat() if d.issue_date else None,
             "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None, "days_left": left,
             "expiry_state": None if left is None else "expired" if left < 0 else "soon" if left <= 60 else "ok",
+            **review_view(d, today),                  # §77
             "status": d.status, "reject_reason": d.reject_reason, "source": d.source, "superseded": d.superseded,
             "verified_at": d.verified_at.isoformat() + "Z" if d.verified_at else None,
             "file": ({"name": d.file_name, "type": d.file_type, "size": d.file_size,
@@ -384,8 +470,41 @@ def run_daily(db: Session, today: date | None = None) -> dict:
                 db.add(ApprovalReminder(kind="doc_expiry", item_id=d.id, level=x, sent_at=datetime.utcnow()))
                 done.add((d.id, x))
         out["sent"] += 1
+    out["reviews"] = _review_reminders(db, today, hr_of)
     db.commit()
     return out
+
+
+def _review_reminders(db: Session, today: date, hr_of: dict) -> int:
+    """§77: HR re-checks a document by its review date: told 30 days before and on the day, each once."""
+    from app.models.workflow import ApprovalReminder
+    from app.services import org_scope
+    done = {(r.item_id, r.level) for r in db.query(ApprovalReminder).filter(ApprovalReminder.kind == "doc_review")}
+    rows = (db.query(EmployeeIdDocument, Employee).join(Employee, Employee.id == EmployeeIdDocument.employee_id)
+            .execution_options(skip_scope=True)
+            .filter(Employee.is_active == True, EmployeeIdDocument.superseded == False,  # noqa: E712
+                    EmployeeIdDocument.status != "rejected", EmployeeIdDocument.review_date.isnot(None),
+                    EmployeeIdDocument.review_date <= today + timedelta(days=max(REVIEW_AT))).all())
+    sent = 0
+    for d, e in rows:
+        left = (d.review_date - today).days
+        due = [lvl for lvl in REVIEW_AT if left <= lvl and (d.id, lvl) not in done]
+        if not due:
+            continue
+        lvl = min(due)
+        label = ID_DOCUMENT_LABELS.get(d.kind, d.kind)
+        when = "today" if left == 0 else f"by {d.review_date:%d %b %Y}" + (" (overdue)" if left < 0 else "")
+        if e.id not in hr_of:
+            hr_of[e.id] = org_scope.hr_covering(db, e)
+        _tell(db, hr_of[e.id], f"{e.name}: review the {label.lower()} {when}",
+              f"{e.name}{f' ({e.employee_code})' if e.employee_code else ''}: {label} is due for its review {when}.",
+              f"/employees/{e.id}")
+        for x in [x for x in REVIEW_AT if x >= lvl]:
+            if (d.id, x) not in done:
+                db.add(ApprovalReminder(kind="doc_review", item_id=d.id, level=x, sent_at=datetime.utcnow()))
+                done.add((d.id, x))
+        sent += 1
+    return sent
 
 
 # ─────────────────────────────────────────────────────────────── policies

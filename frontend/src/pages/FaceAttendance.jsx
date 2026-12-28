@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import CameraSnapshot from '../components/CameraSnapshot'
 import { API_BASE } from '../services/config'
-import { errorText } from '../services/errors'
+import { errorText, fieldErrors } from '../services/errors'
 import EmployeePick from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -97,6 +97,58 @@ function ModelLink() {
         )
       })}
     </ul>
+  )
+}
+
+/* §77: how sure the model must be that a face is the employee (selfie, kiosk, camera); a camera may have its own */
+const MATCH_MIN = 0.3
+const MATCH_MAX = 0.9
+
+function FaceMatch() {
+  const qc = useQueryClient()
+  const { data: settings } = useQuery({
+    queryKey: ['face-settings'],
+    queryFn: () => api.get('/api/face/settings').then((r) => r.data),
+  })
+  const [value, setValue] = useState(null)
+  const [err, setErr] = useState('')
+  const save = useMutation({
+    mutationFn: (v) => api.put('/api/face/settings', { match_threshold: v }).then((r) => r.data),
+    onSuccess: (d) => {
+      qc.setQueryData(['face-settings'], (old) => ({ ...(old || {}), ...d }))
+      setValue(null)
+      toast.success(`Match threshold ${Number(d.match_threshold).toFixed(2)}`)
+    },
+    onError: (e) => {
+      const m = fieldErrors(e).match_threshold
+      if (m) { setErr(m); focusFirstError() } else toast.error(errorText(e, 'Could not save the match threshold'))
+    },
+  })
+  if (!settings || settings.match_threshold === undefined) return null
+  return (
+    <Section title={<span className="flex items-center gap-2"><ScanFace size={16} aria-hidden="true" /> Face Match</span>}
+      hint="How sure the face model must be that a face is the employee before a selfie, kiosk or camera punch counts. A camera can have its own (Devices → Cameras → Edit).">
+      <form noValidate className="flex flex-wrap items-start gap-3" data-testid="p11-face-match" onSubmit={(e) => {
+        e.preventDefault()
+        // FaceSettingsIn: 0.3 to 0.9
+        const m = checkForm({ t: value ?? '' }, { t: { required: true, label: 'Match threshold', number: true, minNum: MATCH_MIN, maxNum: MATCH_MAX } }).t
+        const msg = m && m.endsWith('is required') ? m : m ? 'Between 0.30 and 0.90' : ''
+        setErr(msg)
+        if (msg) { focusFirstError(); return }
+        save.mutate(Math.round(Number(value) * 100) / 100)
+      }}>
+        <div>
+          <label className="label" htmlFor="match-threshold">Match Threshold <span className="font-normal text-slate-500">(0.30 to 0.90)</span></label>
+          <input id="match-threshold" type="number" min={MATCH_MIN} max={MATCH_MAX} step="0.01" inputMode="decimal" className="input w-28 min-h-11 sm:min-h-0"
+            value={value ?? settings.match_threshold} onChange={(e) => { setValue(e.target.value); setErr('') }}
+            data-testid="p11-face-match-threshold" {...invalidProps('match-threshold', err)} />
+          <Msg id="match-threshold" text={err} />
+        </div>
+        <button type="submit" className="btn-secondary min-h-11 sm:min-h-0 sm:mt-6" disabled={save.isPending || value === null} data-testid="p11-face-match-save">
+          {save.isPending ? 'Saving…' : 'Save Match Threshold'}</button>
+        <p className="text-xs text-slate-500 sm:mt-7 min-w-0 flex-1 basis-60">Higher means fewer wrong matches, but more people not recognised. The default is 0.45.</p>
+      </form>
+    </Section>
   )
 }
 
@@ -510,6 +562,7 @@ export default function FaceAttendance() {
         <p className="text-sm text-slate-500 mt-0.5">The face model's checks, the live camera and registered faces. Models and cameras are on Devices.</p>
       </div>
       <Connection />
+      <FaceMatch />
       <Liveness />
       <SelfiePhotos />
       <FaceOptions />

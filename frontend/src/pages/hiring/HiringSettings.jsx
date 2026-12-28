@@ -31,7 +31,7 @@ const SWITCHES = [
   ['offer_attach_jd', 'Attach the Job Description to Offers', 'The approved job description goes with the offer letter as its last page.'],
   ['panel_sees_pay', 'Panel Sees Expected Pay', "Off: interviewers see the candidate's answers and resume, not the pay they asked for."],
 ]
-const KEYS = [...NUMBERS, ...STEPS].map((n) => n[0]).concat(['assistant_name', 'consent_version', 'meera_knockout', ...SWITCHES.map((x) => x[0])])
+const KEYS = [...NUMBERS, ...STEPS].map((n) => n[0]).concat(['assistant_name', 'consent_version', 'meera_knockout', ...SWITCHES.map((x) => x[0]), 'internal_tell_manager'])
 // routers/recruit.py SettingsIn: every field optional (empty keeps the saved value)
 const RULES = {
   ...Object.fromEntries([...NUMBERS, ...STEPS].map(([k, , , min, max, step]) => [k, { number: true, integer: step === 1, minNum: min, maxNum: max }])),
@@ -187,6 +187,7 @@ function Form({ data }) {
       ...Object.fromEntries([...NUMBERS, ...STEPS].map(([k]) => [k, v[k] === '' ? null : Number(v[k])])),
       assistant_name: v.assistant_name.trim() || null, consent_version: v.consent_version.trim() || null, meera_knockout: v.meera_knockout,
       ...Object.fromEntries(SWITCHES.map(([k]) => [k, !!v[k]])),
+      internal_tell_manager: !!v.internal_tell_manager,
       ...(sheetChanged ? { rating_sheet: sheetOf(traits, bands) } : {}),
       ...(reasonsChanged ? { reason_codes: reasonsOf(reasons) } : {}),
     }).then((r) => r.data),
@@ -247,6 +248,13 @@ function Form({ data }) {
           setBands={(x) => { setBands(x); setErrs((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('rating_sheet.bands')))) }} />
         <ReasonsEditor rows={reasons} errs={listErrs('reason_codes')} busy={busy}
           setRows={(x) => { setReasons(x); setErrs((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('reason_codes')))) }} />
+      </section>
+
+      <section className="space-y-3 pt-4 border-t border-slate-100" aria-labelledby="hs-internal-h" data-testid="p11-hs-internal">
+        <h2 id="hs-internal-h" className="text-sm font-semibold text-slate-900">Internal Applications</h2>
+        <Switch id="hs-internal_tell_manager" label="Tell an Internal Applicant's Manager" checked={!!v.internal_tell_manager} disabled={busy} testid="p11-hs-internal-tell-manager"
+          hint="When an employee applies for a job inside the company, their manager gets a notification. Off: only the job's recruiter is told."
+          onChange={(on) => { setV((x) => ({ ...x, internal_tell_manager: on })); setFormErr('') }} />
       </section>
 
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">

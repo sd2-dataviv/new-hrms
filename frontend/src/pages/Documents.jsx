@@ -26,6 +26,12 @@ const DOC_TYPES = [
   { value: 'relieving_letter',  label: 'Relieving Letter' },
 ]
 
+// §77: letters made from an exit (Exits → Letters), named here but not made from this page
+const EXIT_LABELS = { termination_letter: 'Termination Letter', labour_office_notice: 'Notice to the Labour Office',
+  retirement_statement: 'Retirement Benefits Statement', leaving_tax_statement: 'Leaving Tax Statement' }
+// The labour office notice is filed by HR, never published to the person
+const HR_ONLY_TYPES = ['labour_office_notice']
+
 // Employees only ever receive 'published' rows from the API, so the other
 // states appear on admin screens alone.
 const STATUS_STYLE = {
@@ -154,7 +160,7 @@ export default function Documents() {
   const fp = (key) => ({ id: `doc-${key}`, ...f(key), ...invalidProps(`doc-${key}`, errors[key]) })
   const Err = ({ k }) => (errors[k] ? <p id={`doc-${k}-error`} className="field-error" role="alert">{errors[k]}</p> : null)
 
-  const docLabel = (t) => DOC_TYPES.find((d) => d.value === t)?.label || t
+  const docLabel = (t) => DOC_TYPES.find((d) => d.value === t)?.label || EXIT_LABELS[t] || t
 
   const handleDownload = async (filename) => {
     try {
@@ -494,7 +500,7 @@ export default function Documents() {
                     )}
                     {/* Lifecycle controls are admin-only. Employees get download
                         alone — and only published documents reach them at all. */}
-                    {user?.role === 'admin' && d.status === 'draft' && (
+                    {user?.role === 'admin' && d.status === 'draft' && !HR_ONLY_TYPES.includes(d.document_type) && (
                       <button type="button" onClick={() => lifecycle.mutate({ id: d.id, action: 'publish' })}
                         disabled={lifecycle.isPending}
                         className="text-xs font-medium text-green-700 hover:text-green-800 min-h-11 sm:min-h-0">

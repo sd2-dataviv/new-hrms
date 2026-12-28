@@ -68,6 +68,7 @@ class ExitCase(Base):
     next_of_kin        = Column(JSON, nullable=True)                                # {name, relation, phone, email, address}
     notice_pay_days    = Column(Integer, nullable=False, default=0)                 # paid in lieu of notice (F&F)
     meeting            = Column(JSON, nullable=True)                                # {at, minutes, place, note, sent_at}
+    resignation_file   = Column(JSON, nullable=True)                                # §77: {stored, name, type, size, by, at}
     created_by         = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at         = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at         = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)

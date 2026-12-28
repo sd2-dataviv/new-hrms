@@ -66,6 +66,10 @@ TEMPLATE_MAP = {
     "final_settlement_letter":        "final_settlement_letter.html",      # 69: the F&F approved
     "award_certificate":              "award_certificate.html",            # Phase 16 B: an award winner
     "regret_letter":                  "regret_letter.html",                # §70: an applicant not taken further
+    "termination_letter":             "termination_letter.html",           # §77: termination / not confirmed
+    "labour_office_notice":           "labour_office_notice.html",         # §77: redundancy (HR files it)
+    "retirement_statement":           "retirement_statement.html",         # §77: what a retiree receives
+    "leaving_tax_statement":          "leaving_tax_statement.html",        # §77: India, the year to the last day
 }
 
 

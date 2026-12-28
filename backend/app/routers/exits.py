@@ -16,6 +16,8 @@ Phase 13: exits.
   POST /exits/{id}/interview          the employee: {main_reason, ratings{...}, would_return, comments, anonymous}
   POST /exits/{id}/settlement         HR: F&F prefilled as a draft ({override} if clearance is open)
   POST /exits/{id}/letters            HR: relieving + experience letters, published
+  POST /exits/{id}/letters/{kind}     §77 HR: termination / labour_notice (HR's draft) / retirement / leaving_tax
+  POST/GET /exits/{id}/resignation-letter   §77 the signed letter: the person while it is open, or HR
   POST /exits/{id}/end-access         HR: access off now (otherwise at the end of the last day); {urgent: true}:
                                       69: any approved exit, with tasks for IT, Security and Finance
   POST /exits/{id}/release            69 HR: a confidential exit told to the person and their manager
@@ -27,7 +29,7 @@ Phase 13: exits.
 from datetime import date, datetime, timedelta
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -118,6 +120,7 @@ class SettingsIn(BaseModel):
     retirement_age: Optional[int] = None             # 69: 0 = none
     retirement_ages: Optional[dict[str, Optional[int]]] = None   # 69: per company id; null = the default
     cover_months: Optional[dict[str, int]] = None    # 69: health cover after the last day, by kind
+    welfare_amounts: Optional[dict[str, Optional[float]]] = None   # §77: per company id; 0 or null = none
 
 
 class PostedIn(BaseModel):
@@ -438,6 +441,42 @@ def letters(cid: int, request: Request, db: Session = Depends(get_db), current_u
     log_action(db, "exit_letters_made", current_user.id, {"exit_id": c.id, **out}, request=request,
                resource_type="exit", resource_id=c.id)
     return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/letters/{kind}")
+def extra_letter(cid: int, kind: str, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    """§77: termination / labour_notice / retirement / leaving_tax (the last two carry pay: the pay area)."""
+    from app.core.dependencies import ensure_hr_area
+    from app.services import exit_extras
+    c = _case(db, cid, current_user)
+    if exit_extras.LETTER_KINDS.get(kind, (None, None, False))[2]:
+        ensure_hr_area(current_user, "pay", db, request)
+    exit_extras.make_letter(db, c, current_user, kind, request=request)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/resignation-letter")
+async def resignation_letter(cid: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
+                             current_user: Employee = Depends(get_current_user)):
+    """§77: the signed letter (a photo or PDF, 8 MB); the person while it is with their manager, or HR."""
+    from app.services import exit_extras, vault
+    c = _case(db, cid, current_user)
+    data = await file.read(vault.MAX_FILE + 1)
+    exit_extras.save_resignation_letter(db, c, current_user, file.filename or "", data, request=request)
+    return svc.view(db, c, current_user)
+
+
+@router.get("/{cid}/resignation-letter")
+def resignation_letter_file(cid: int, request: Request, db: Session = Depends(get_db),
+                            current_user: Employee = Depends(get_current_user)):
+    from app.services import exit_extras, filestore
+    c = _case(db, cid, current_user)
+    path, f = exit_extras.resignation_letter_path(c, current_user)
+    if current_user.id != c.employee_id:
+        log_action(db, "resignation_letter_viewed", current_user.id, {"exit_id": c.id}, request=request,
+                   resource_type="employee", resource_id=c.employee_id)
+    return filestore.send(path, media_type=f.get("type"), filename=f.get("name"), headers={"Cache-Control": "no-store"})
 
 
 @router.post("/{cid}/end-access")

@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { IdCard, Plus, Trash2, Loader2, Pencil, CheckCircle2, XCircle, Paperclip, Share2, History, ChevronRight, X } from 'lucide-react'
+import {
+  IdCard, Plus, Trash2, Loader2, Pencil, CheckCircle2, XCircle, Paperclip, Share2, History, ChevronRight, X, CalendarClock, AlertTriangle,
+} from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
-import { usePeople, personText } from './journeyCommon'
+import { usePeople, personText, fmtDay } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
 import { useConfirm } from './hiringCommon'
 import EmptyState from './EmptyState'
 import LoadingSpinner from './LoadingSpinner'
 import RevealField from './RevealField'
-import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard, isoDaysFromToday } from '../services/validate'
 import {
   useVaultMeta, useVaultRefresh, useVerify, RejectForm, ExpiryBadge, CheckBadge, FileButton, fileProblem, sourceText,
   RestrictedBadge, RestrictedNote,
@@ -26,11 +28,14 @@ export const EXPIRY_TONE = {
   ok: ['Valid', 'bg-green-100 text-green-700'],
   no_expiry: ['No expiry', 'bg-slate-100 text-slate-500'],
 }
-const EMPTY = { kind: 'passport', number: '', issuing_country: '', issue_date: '', expiry_date: '', notes: '' }
+const EMPTY = { kind: 'passport', number: '', issuing_country: '', issue_date: '', expiry_date: '', notes: '', review_date: '' }
 const FORM_KEYS = Object.keys(EMPTY)
 // 40 B: as DocIn in routers/org.py
 const DOC_RULES = { number: { max: 60 }, issuing_country: { min: 2, max: 2 }, notes: { max: 300 } }
-const DOC_FIELDS = ['kind', 'number', 'issuing_country', 'issue_date', 'expiry_date', 'notes']
+const DOC_FIELDS = ['kind', 'number', 'issuing_country', 'issue_date', 'expiry_date', 'notes', 'review_date']
+// §77: DocIn.review_in_range, a year back to 10 years ahead
+const REVIEW_TEXT = 'Between a year ago and 10 years from today'
+const reviewRule = () => ({ minDate: isoDaysFromToday(-366), maxDate: isoDaysFromToday(3660), minDateText: REVIEW_TEXT, maxDateText: REVIEW_TEXT })
 // The 90 / 60 / 30-day alert band ("≤ 30 days"), as HR's lists word it
 const bucket = (d) => {
   const n = d.days_left
@@ -125,6 +130,19 @@ function ShareForm({ doc, onDone }) {
   )
 }
 
+// §77: HR re-checks a document by its review date; shown when it is due within 30 days or overdue
+function ReviewChip({ d, testid }) {
+  if (!d.review_date || !['due', 'overdue'].includes(d.review_state)) return null
+  const late = d.review_state === 'overdue'
+  const Icon = late ? AlertTriangle : CalendarClock
+  return (
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${late ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}
+      data-testid={testid}>
+      <Icon size={12} aria-hidden="true" /> {late ? 'Review Overdue' : 'Review Due'} · {fmtDay(d.review_date)}
+    </span>
+  )
+}
+
 function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }) {
   const verify = useVerify()
   const [open, setOpen] = useState(null)        // null | 'reject' | 'share'
@@ -133,6 +151,7 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
   // Phase 5: hidden = restricted and this person may not open it (listed, nothing more)
   const act = isHR && !old && !d.hidden
   const canView = !!d.file && !d.hidden
+  const reviewBy = isHR && !old && d.review_date && d.review_state === 'ok'
   return (
     <li className="py-3 space-y-2 text-sm" data-testid={`id-doc-${d.id}`}>
       <div className="flex flex-wrap items-start gap-2">
@@ -145,12 +164,14 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
               : <span className="font-mono" dir="ltr">{d.number}</span>)}
             {d.issuing_country && <span>{d.number ? ' · ' : ''}{d.issuing_country}</span>}
             {d.expiry_date && <span>{d.number || d.issuing_country ? ' · ' : ''}expires {d.expiry_date}{bucket(d) ? ` (${bucket(d)})` : ''}</span>}
-            {sourceText(d.source) && <span className="text-slate-500">{d.number || d.issuing_country || d.expiry_date ? ' · ' : ''}{sourceText(d.source)}</span>}
+            {reviewBy && <span>{d.number || d.issuing_country || d.expiry_date ? ' · ' : ''}review by {fmtDay(d.review_date)}</span>}
+            {sourceText(d.source) && <span className="text-slate-500">{d.number || d.issuing_country || d.expiry_date || reviewBy ? ' · ' : ''}{sourceText(d.source)}</span>}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {d.restricted && <RestrictedBadge testid={`iddoc-restricted-${d.id}`} />}
           {d.expiry_date ? <ExpiryBadge doc={d} /> : <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">No expiry</span>}
+          {isHR && !old && <ReviewChip d={d} testid={`p11-iddoc-review-${d.id}`} />}
           {!old && status && <CheckBadge status={status} testid={`iddoc-status-${d.id}`} />}
         </div>
       </div>
@@ -232,7 +253,7 @@ export default function IdDocuments({ employeeId }) {
   const save = useMutation({
     mutationFn: (f) => {
       const body = { kind: f.kind, number: f.number || null, issuing_country: f.issuing_country || null,
-        issue_date: f.issue_date || null, expiry_date: f.expiry_date || null, notes: f.notes || null }
+        issue_date: f.issue_date || null, expiry_date: f.expiry_date || null, notes: f.notes || null, review_date: f.review_date || null }
       return (f.id ? api.put(`/api/org/documents/${f.id}`, body) : api.post(`/api/org/employees/${employeeId}/documents`, body)).then((r) => r.data)
     },
     onSuccess: (d) => { refresh(); setForm(null); toast.success(`${d.label} saved`) },
@@ -249,7 +270,8 @@ export default function IdDocuments({ employeeId }) {
   const set = (k) => (e) => { setFormRaw({ ...form, [k]: e.target.value }); setErrors(({ [k]: _drop, ...rest }) => rest); setFormError('') }
   const submit = (e) => {
     e.preventDefault()
-    const errs = checkForm(form, DOC_RULES)
+    const kept = form.id && form.review_date && form.review_date === start?.review_date   // an overdue date left as it is
+    const errs = checkForm(form, { ...DOC_RULES, ...(kept ? {} : { review_date: reviewRule() }) })
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     save.mutate(form)
   }
@@ -282,7 +304,17 @@ export default function IdDocuments({ employeeId }) {
           <div><label className="label" htmlFor="idd-country">Issued by (country code)</label><input id="idd-country" className="input uppercase" maxLength={2} placeholder="AE" autoComplete="off" value={form.issuing_country} onChange={set('issuing_country')} {...invalidProps('idd-country', errors.issuing_country)} />{err('idd-country', 'issuing_country')}</div>
           <div><label className="label" htmlFor="idd-issue">Issued</label><input id="idd-issue" type="date" className="input" value={form.issue_date} onChange={set('issue_date')} {...invalidProps('idd-issue', errors.issue_date)} />{err('idd-issue', 'issue_date')}</div>
           <div><label className="label" htmlFor="idd-expiry">Expires</label><input id="idd-expiry" type="date" className="input" value={form.expiry_date} onChange={set('expiry_date')} {...invalidProps('idd-expiry', errors.expiry_date)} />{err('idd-expiry', 'expiry_date')}</div>
-          <div><label className="label" htmlFor="idd-notes">Notes</label><input id="idd-notes" className="input" maxLength={300} value={form.notes} onChange={set('notes')} {...invalidProps('idd-notes', errors.notes)} />{err('idd-notes', 'notes')}</div>
+          <div>
+            <label className="label" htmlFor="idd-review">Review By <span className="font-normal text-slate-500">(optional)</span></label>
+            <input id="idd-review" type="date" className="input" min={isoDaysFromToday(-366)} max={isoDaysFromToday(3660)} value={form.review_date} onChange={set('review_date')}
+              aria-invalid={errors.review_date ? true : undefined} aria-describedby={errors.review_date ? 'idd-review-hint idd-review-error' : 'idd-review-hint'}
+              data-testid="p11-iddoc-review-date" />
+            <p id="idd-review-hint" className="text-xs text-slate-500 mt-1">
+              HR is reminded 30 days before and on the day.{form.id ? '' : " Left empty, the category's review interval applies, if one is set."}
+            </p>
+            {err('idd-review', 'review_date')}
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3"><label className="label" htmlFor="idd-notes">Notes</label><input id="idd-notes" className="input" maxLength={300} value={form.notes} onChange={set('notes')} {...invalidProps('idd-notes', errors.notes)} />{err('idd-notes', 'notes')}</div>
           <p className="sm:col-span-2 lg:col-span-3 text-xs text-slate-500">Save it, then "Attach a Scan" to add the photo or PDF.</p>
           {formError && <div className="sm:col-span-2 lg:col-span-3"><FormError text={formError} /></div>}
           <div className="sm:col-span-2 lg:col-span-3 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

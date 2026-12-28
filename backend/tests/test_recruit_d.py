@@ -160,6 +160,7 @@ def test_form_knockout_ends_politely_and_missing_answers_are_asked_for(db, world
     with pytest.raises(HTTPException) as e:
         careers.apply_form(db, ent, code=last_code(db), answers={"night": "yes"}, **form)
     assert e.value.detail[0]["loc"] == ["body", "answers.years"]
+    rc.save_settings(db, {"meera_knockout": True})                   # §77: ending it is HR's choice now
     out = careers.apply_form(db, ent, code=last_code(db), answers={"night": "no", "years": 4}, **form)
     app = db.query(Application).one()
     assert out["outcome"] == "failed" and app.stage == "rejected" and app.knockout_failed == "night"
@@ -230,6 +231,7 @@ def test_meera_knockout_end_and_hr_review_when_admin_says_so(db, world):
         chat(db, world, option=f"pool:{pool}", token=tok)
         chat(db, world, option="skip", token=tok)
         return tok, chat(db, world, option="ans:no", token=tok)
+    rc.save_settings(db, {"meera_knockout": True})                   # §77: ending it is HR's choice now
     _, out = run("98765 22222", "yes")
     app = db.query(Application).one()
     assert "can't take this application further" in texts(out) and "keep your details" in texts(out)

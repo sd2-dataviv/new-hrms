@@ -1,7 +1,9 @@
 # Plan: Gap analysis of new-hrms against the client's SOPs and use cases
 
 - **Date:** 2026-12-24
-- **Status:** Draft (for the owner's review; nothing here is built yet)
+- **Status:** Phases 1-10 built and merged into `main` (2026-12-26): see "Status after phases 1–10". Phase 11
+  (§77, the smaller items) built on `feat/sop-leftovers-p11`: see "Closed by phase 11". The area sections keep
+  the 2026-12-24 analysis as written.
 - **Related:** `docs/ENTERPRISE_HRMS_ROADMAP.md` §66 (this report's pointer), §29 and §65 (hiring),
   requirement files in `docs/requirements/` (listed at the end)
 
@@ -69,6 +71,100 @@ owner's OK one phase at a time.
 | HR reports and analytics | Mostly BUILT | Succession planning, staff movement report, time per stage |
 | CCTV cash-handling (P0) | Largely MISSING | No detection beyond faces, no alert queue, no evidence custody |
 | Platform (NFR) | Mostly BUILT | Plain tax IDs, audit not append-only, RPO about 24 h vs 15 min |
+
+## Status after phases 1–10 (2026-12-26)
+
+All ten proposed phases are built and merged into `main` (`0f64bac`): roadmap §67-§76, each with its plan in
+`docs/plans/` and its tests. Checked on 2026-12-26 by reading each phase's as-built section and each requirement
+file's "Out of scope", then searching `main` for every item below.
+
+| Area | 2026-12-24 | After phases 1-10 |
+|---|---|---|
+| Recruitment | Mostly BUILT | BUILT: §67 (offer above band, e-mail), §70 (REC-01..10); small items left |
+| Onboarding | PARTIAL | BUILT: §71 (ONB-02..09); small items left |
+| Employee records | PARTIAL | Mostly BUILT: §74 (dated history, Headcount On a Date), §71 (restricted documents) |
+| Offboarding | PARTIAL | BUILT: §69 (playbooks by kind, alerts, cover after exit, letters); small items left |
+| Performance | BUILT | BUILT; approval stages and rating versions left |
+| Incentives | MISSING | BUILT: §73 (plans, maker and approver, finalise checker) |
+| Payroll to bank | PARTIAL | BUILT: §73 and the Gulf follow-ups (batches only, file hash, bank response, control total) |
+| Learning nudges | PARTIAL | BUILT: §67 (link-only course), §75 (outside LMS, reminder rules, recommendations) |
+| Supplies forecasting | MISSING | BUILT: §76 |
+| HR reports and analytics | Mostly BUILT | BUILT: §74 (succession, staff movement, time per stage) |
+| CCTV cash-handling (P0) | Largely MISSING | HRMS side BUILT: §68; the detection model waits for the client |
+| Platform (NFR) | Mostly BUILT | BUILT: §72 (sealed IDs, append-only audit, PITR, webhooks, SAML, SCIM groups, scope); some items left |
+
+**The hand-checked claims under Method, now:**
+- Fixed: `KINDS` has `redundancy`; termination, redundancy and not confirmed stay confidential until HR releases
+  them, and a death sends nothing to the person (`CONFIDENTIAL_KINDS`, §69); `GET /gulf/bank-file` answers 410
+  `moved_to_batches` (§73); a link-only course is not passed by opening it (§67, §75); `pan` and `uan` are
+  `SealedString` (§72); WAL archiving and point-in-time recovery, RPO 15 min / RTO 4 h in `docs/RUNBOOK.md` (§72);
+  another signatory signs an offer above the band (§67); `recruit_core.tell` e-mails candidates without a phone
+  (§67); the interview notice is a Hiring Setting (default 1 hour; the SOP's 2 days can be set, §70).
+- Unchanged: the face match score 0.45 and the `/face/stream` relay (face attendance; see below). The CCTV module
+  has its own confidence per rule and keeps video in the client's VMS (§68).
+
+### Left out on purpose (waiting for the client or a vendor)
+
+- The cash-handling detection model: the separate model project or a vendor, after the client's answers to
+  `docs/plans/2026-12-24-p0-discovery-checklist.md`. Tamper or blur checks and regions of interest come with the
+  detector; the HRMS has none.
+- ISO 20022 pain.001, host-to-host or SFTP to the bank: until the client names a bank that needs it.
+- 99.9 % availability (replica, failover, SLO monitoring): until it is confirmed as a firm requirement.
+- Connectors: eRecruiter, SAGE / eHRMS, an outside payroll, ITSM, Microsoft Graph invites, pension and insurer
+  APIs, background-check vendors, supplier portals, sales systems.
+
+### Not built yet (smaller items from the area tables; no phase took them)
+
+- **Recruitment:** JD templates stay HR-only, with no versions or attachment (`/recruit/templates` needs
+  `require_admin`; the requisition's JD is §70's); no campaign record; employees can refer but not apply to an
+  internal job themselves (`backend/app/services/referrals.py`); a knock-out answer still rejects by default
+  (`meera_knockout` in `backend/app/services/recruit_core.py`; HR can switch it off).
+- **Onboarding and records:** the handbook acknowledgement is still after Day 1 (a form signed from the join link
+  can carry it, §71); no earlier extra probation reminder; documents have the restricted flag only, with no review
+  date or access rule per category.
+- **Offboarding:** no resignation letter upload (`POST /exits/resign` takes a reason and a date); no leaving tax
+  certificate (`backend/app/services/tds_certificates.py` makes annual ones); no termination letter from exits (a
+  discipline dismissal opens a termination exit and has its own letter); no pension options statement, funeral or
+  welfare request, phone number transfer step, fixed-asset transfer notice or redundancy counselling information.
+  The labour office notice is a checklist step, not a letter; the pension and insurer notice is a step for
+  retirement only (a template can add it to other kinds).
+- **Performance:** approval stages are fixed (the manager's manager can view, `_skip_level`); draft ratings and self
+  answers are not versioned.
+- **Payroll to bank:** in file mode a person still marks the batch sent (`mark_sent`); no bank statement matching
+  (the bank's response file is imported, §73).
+- **Learning:** the LMS connector reads the catalogue and completions; it does not enrol people in the LMS or sign
+  them in to it.
+- **Reports:** the Report Builder has no movement dataset and its person columns are today's values (owner's
+  decision in §74; Workforce Reports cover movements and headcount on a date); no trend over time.
+- **Face attendance cameras (not the CCTV module):** the match score is fixed at 0.45; live video still goes through
+  the HRMS (`/face/stream`, `/devices/cameras/{id}/snapshot`); an HR view of a punch photo is not audited (only a
+  refused one is).
+- **Platform:** MFA is required for HR only (`MFA_REQUIRED_FOR_HR`); no per-case scope; audit rows are append-only
+  with a daily seal but not hash-chained; no privacy request register with deadlines; no general approval-route
+  designer; the virus scanner stays off until `CLAMAV_HOST` is set.
+
+### Closed by phase 11 (§77, 2026-12-26)
+
+Built from the list above on `feat/sop-leftovers-p11` (plan `docs/plans/2026-12-26-p11-sop-leftovers.md`,
+requirement `docs/requirements/sop-leftovers-p11.md`):
+- **Recruitment:** JD template versions (view, restore), a JD document and managers' proposals that HR approves or
+  returns; employees apply to internal jobs themselves (ADR 0016); a failed knock-out goes to HR review on a new
+  install, and an install that already hires keeps automatic rejection (ADR 0015).
+- **Onboarding and records:** policies read and accepted on the join link before Day 1 (tracked, never blocking); an
+  early probation reminder; document review dates with reminders, and per category "restricted by default" and
+  "review every N months".
+- **Offboarding:** the resignation letter (the person or HR); Termination Letter, Notice to the Labour Office (HR's
+  draft), Retirement Benefits Statement and Leaving Tax Statement (India; Form 16 still comes from TRACES); phone
+  number transfer, fixed-asset notice and redundancy counselling steps; the pension and insurer notice for more
+  kinds; welfare support as an F&F line on a death (§69 already had the funeral request step).
+- **Face attendance cameras:** the match threshold is a setting, with an optional threshold per camera; views of
+  punch photos, unmatched faces, camera snapshots and visitor photos by anyone but the owner are audited.
+- **Platform:** two-step sign-in for HR, HR and managers, or everyone (sign-in by code stays for everyone but HR);
+  a privacy request register with due days, reminders, the data export and anonymisation.
+
+Still open after phase 11: a campaign record; the Performance, Payroll to bank, Learning and Reports items above;
+live video through the HRMS; per-case scope, the audit hash chain, the approval-route designer and the virus
+scanner setting.
 
 ## 1. Recruitment
 

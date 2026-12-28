@@ -47,7 +47,7 @@ from app.services.timesheet_service import ensure_unlocked
 
 router = APIRouter(prefix="/face", tags=["Face Attendance"])
 
-# Same bar the model uses before it marks attendance on its own.
+# Same bar the model uses before it marks attendance on its own (§77: the default of liveness.match_threshold).
 CHECKIN_MIN_SCORE = 0.45
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
 
@@ -72,6 +72,7 @@ async def _read_photo(upload: UploadFile) -> tuple[str, bytes, str]:
 class FaceSettingsIn(BaseModel):
     liveness_mode: Optional[str] = None          # off / flag / block (a face that fails the anti-spoof check)
     liveness_threshold: Optional[float] = Field(None, ge=0.3, le=0.99)
+    match_threshold: Optional[float] = Field(None, ge=0.3, le=0.9)   # §77: the face match a punch needs
     keep_selfie_photos: Optional[bool] = None    # 46 A: the punch selfie kept as proof
     unknown_faces: Optional[str] = None          # domain / off (services/face_options.py)
     photo_days: Optional[int] = Field(None, ge=0, le=3650)
@@ -91,6 +92,7 @@ def _settings_view(db: Session) -> dict:
     return {
         "model": _model_summary(db),
         "liveness": liveness.get_config(db),
+        "match_threshold": liveness.match_threshold(db),            # §77
         "keep_selfie_photos": selfie_photos.keep(db),
         **face_options.view(db),
     }
@@ -125,6 +127,7 @@ def put_settings(payload: FaceSettingsIn, request: Request, db: Session = Depend
     if payload.unknown_faces is not None and payload.unknown_faces not in face_options.UNKNOWN_MODES:
         raise HTTPException(422, f"unknown_faces must be one of {', '.join(face_options.UNKNOWN_MODES)}")
     liveness.save_config(db, mode=payload.liveness_mode, threshold=payload.liveness_threshold)
+    liveness.save_match_threshold(db, payload.match_threshold)                  # §77
     selfie_photos.set_keep(db, payload.keep_selfie_photos)
     face_options.save(db, unknown=payload.unknown_faces, days=payload.photo_days)
     db.commit()
@@ -306,7 +309,7 @@ async def checkin(request: Request, image: UploadFile = File(..., description="A
             raise HTTPException(403, f"The photo shows {', '.join(others)}, not you.")
         raise HTTPException(422, "Your face was not recognised. Ask HR to register your face, or try a clearer photo.")
     best = max(mine, key=lambda f: f.get("score", 0))
-    if best.get("score", 0) < CHECKIN_MIN_SCORE:
+    if best.get("score", 0) < liveness.match_threshold(db):                     # §77: the setting
         raise HTTPException(422, f"Not sure it is you (match {best.get('score', 0):.2f}). Try a clearer, front-facing photo.")
     live = liveness.score_of(best)
     verdict = liveness.judge(db, live)

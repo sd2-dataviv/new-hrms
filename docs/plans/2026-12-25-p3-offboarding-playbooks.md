@@ -64,7 +64,7 @@ abandonment; retirement ages per company; does a termination need its own "for c
    also releases it (the person will notice).
 4. **Death:** HR records Death → next of kin is filled from the emergency contact (editable) → nobody messages the
    deceased; the manager and HR get a respectful notice → a hidden all-staff announcement draft and a welfare /
-   funeral request task are created → the settlement is paid to the next of kin; an open loan waits for HR to waive
+   funeral request task are created → the settlement names the next of kin as payee; an open loan waits for HR to waive
    or recover it.
 5. **Absconding:** HR records Absconding (or from an abandonment alert) → relieving and experience letters are
    refused → a Documents Posted step records the date and address.

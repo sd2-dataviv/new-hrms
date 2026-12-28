@@ -175,11 +175,12 @@ function Score({ value }) {
   return <span className={`inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums ${tone}`} title="Match score (0–100)"><Star size={11} aria-hidden="true" />{n}</span>
 }
 
-// The card's screening and §70 badges: Screened, with the manager (due / overdue), shortlisted by, ranked choice
+// The card's screening and §70 badges: Screened, with the manager (due / overdue), shortlisted by, ranked choice; §77 Internal Applicant
 function Badges({ c }) {
   const wm = c.with_manager
   return (
     <div className="flex flex-wrap gap-1">
+      {c.source === 'internal' && <Badge tone="brand" testid={`pipe-internal-${c.id}`}>Internal Applicant</Badge>}
       {c.stage === 'hr_review' && c.screening === 'passed' ? <Badge tone="green" testid="app-card-screened">Screened</Badge> : <ScreeningBadge screening={c.screening} />}
       {c.hr_reason && <Badge tone="amber">{HR_REASON[c.hr_reason] || c.hr_reason}</Badge>}
       {wm && (
@@ -212,7 +213,7 @@ function Card({ c, hr, onMove, vacancyId, picked, onPick }) {
       </div>
       <Badges c={c} />
       <p className="text-xs text-slate-500 truncate">
-        {[CHANNELS[c.source] || c.source, c.city, c.experience_years !== null && c.experience_years !== undefined ? `${c.experience_years} yr` : null].filter(Boolean).join(' · ')}
+        {[c.source === 'internal' ? null : CHANNELS[c.source] || c.source, c.city, c.experience_years !== null && c.experience_years !== undefined ? `${c.experience_years} yr` : null].filter(Boolean).join(' · ')}
       </p>
       {c.last_message && (
         <p className="text-xs text-slate-500 flex items-center gap-1 min-w-0" title={c.last_message.body}>

@@ -18,6 +18,7 @@ Roadmap 29 B–F: hiring before "selected" (requisitions, vacancies, applicants,
   InboundMail     a mail read by e-mail-in (portal alerts, forwarded CVs)
   ShortlistRequest  §70 (phase 4): applicants HR sent to the hiring manager, one row per send, with its due day
   PanelSheet      §70: one joint rating sheet per interview round, signed by every panel member
+  JobTemplateVersion / JobTemplateProposal  §77: every saved version of a JD template; a manager's proposed change
 
 No column here is named employee_id (org_scope would treat it as an employee's row).
 """
@@ -42,7 +43,8 @@ ROUND_KINDS = ("phone", "trade_test", "technical", "hr", "manager", "video")
 MODES = ("in_person", "phone", "video")
 INTERVIEW_STATUSES = ("scheduled", "done", "no_show", "cancelled")
 CHANNELS = ("careers", "google", "meera", "whatsapp", "qr", "referral", "agency", "email", "walk_in", "talent_pool",
-            "naukri", "naukrigulf", "indeed", "linkedin", "bayt", "apna", "workindia", "other")
+            "naukri", "naukrigulf", "indeed", "linkedin", "bayt", "apna", "workindia", "other",
+            "internal")                                                   # §77: an employee applied themselves
 CONNECTORS = ("naukri", "naukrigulf", "indeed", "linkedin", "bayt")
 ADVERT_STATUSES = ("none", "waiting", "approved", "changes")
 SHORTLIST_DECISIONS = ("shortlist", "reject", "hr", "closed")
@@ -78,8 +80,43 @@ class JobTemplate(Base):
     education     = Column(String(200), nullable=True)
     grade_id      = Column(Integer, ForeignKey("pay_grades.id", ondelete="SET NULL"), nullable=True)
     is_active     = Column(Boolean, nullable=False, default=True)
+    version       = Column(Integer, nullable=False, default=1)                 # §77: the saved version in use
+    file          = Column(JSON, nullable=True)                               # §77: the JD document {stored, name, type, size}
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class JobTemplateVersion(Base):
+    """§77: a JD template as it was saved (fields and document); a restore saves it again as a new version."""
+    __tablename__ = "job_template_versions"
+    __table_args__ = (UniqueConstraint("template_id", "version", name="uq_job_template_version"),)
+
+    id            = Column(Integer, primary_key=True, index=True)
+    template_id   = Column(Integer, ForeignKey("job_templates.id", ondelete="CASCADE"), nullable=False, index=True)
+    version       = Column(Integer, nullable=False)
+    fields        = Column(JSON, nullable=False, default=dict)
+    file          = Column(JSON, nullable=True)
+    note          = Column(String(300), nullable=True)
+    changed_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class JobTemplateProposal(Base):
+    """§77: a manager's proposed change to a JD template; HR approves it (a new version) or returns it."""
+    __tablename__ = "job_template_proposals"
+
+    id            = Column(Integer, primary_key=True, index=True)
+    template_id   = Column(Integer, ForeignKey("job_templates.id", ondelete="CASCADE"), nullable=False, index=True)
+    base_version  = Column(Integer, nullable=False)
+    changes       = Column(JSON, nullable=False, default=dict)                # only the fields that differ
+    note          = Column(String(500), nullable=True)
+    status        = Column(String(10), nullable=False, default="pending", index=True)  # pending / approved / returned / withdrawn
+    proposed_by   = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True, index=True)
+    decided_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    decided_at    = Column(DateTime, nullable=True)
+    decision_note = Column(String(500), nullable=True)
+    version_made  = Column(Integer, nullable=True)
+    created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class Requisition(Base):
@@ -219,6 +256,7 @@ class Applicant(Base):
     agency_id     = Column(Integer, ForeignKey("agencies.id", ondelete="SET NULL"), nullable=True)
     referrer_id   = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     former_employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    internal_employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True, index=True)  # §77
     consent_at    = Column(DateTime, nullable=True)                           # this application's notice
     consent_version = Column(String(20), nullable=True)
     pool_consent  = Column(Boolean, nullable=False, default=False)            # contact me for future jobs

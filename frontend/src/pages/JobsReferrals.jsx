@@ -1,20 +1,23 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Briefcase, Gift, Loader2, MapPin, Search, Send, UserPlus, X } from 'lucide-react'
+import { Briefcase, CheckCircle2, Gift, Loader2, MapPin, Search, Send, Undo2, UserPlus, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorText, fieldErrors } from '../services/errors'
+import { errorCode, errorText, fieldErrors } from '../services/errors'
 import { money } from '../services/money'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FormError } from '../components/expenseCommon'
 import { FieldError, errProps } from '../components/journeyCommon'
-import { focusFirstError, formatProblem } from '../services/validate'
+import { Modal } from '../components/salaryCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
+import { confirmDiscard, focusFirstError, formatProblem } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import { useI18n } from '../i18n'
 
 /* Roadmap 29 F: every employee sees the open jobs, refers someone and follows their referrals.
- *   GET /api/recruit/channels/internal-jobs   POST /referrals (multipart)   GET /referrals/mine */
+ *   GET /api/recruit/channels/internal-jobs   POST /referrals (multipart)   GET /referrals/mine
+ * §77: they apply themselves: POST /internal-jobs/{id}/apply, GET /internal-applications/mine, POST .../{id}/withdraw */
 
 const BASE = '/api/recruit/channels'
 const MAX_RESUME = 10 * 1024 * 1024
@@ -29,6 +32,7 @@ const ERRORS = [
   [/^Their name, please/, 'name'], [/^Their phone number \(or e-mail\)/, 'contact'], [/^You can't refer yourself/, 'self'],
   [/^This person already works here/, 'employee'], [/^A colleague has already referred/, 'taken'], [/^This job is not open/, 'closed'],
   [/^A PDF, Word/, 'file_type'], [/^The resume is over/, 'file_big'], [/^This file is not a PDF/, 'not_pdf'], [/^This file is not a Word/, 'not_docx'],
+  [/^This file is not a photo/, 'not_photo'],
 ]
 const sayErr = (t, msg) => {
   const hit = ERRORS.find(([re]) => re.test(String(msg || '')))
@@ -39,10 +43,41 @@ const WORD_TONE = {
   joined: 'bg-emerald-100 text-emerald-900', bonus_due: 'bg-amber-50 text-amber-900', bonus_paid: 'bg-emerald-600 text-white',
   not_selected: 'bg-slate-100 text-slate-700', withdrawn: 'bg-slate-100 text-slate-700', closed: 'bg-slate-100 text-slate-700', on_hold: 'bg-amber-50 text-amber-900',
 }
+const wordOf = (t, w) => (WORDS[w] ? t(`ref.w.${WORDS[w]}`) : w)
+// §77: why an internal application is refused (internal_applications.apply's codes)
+const APPLY_CODES = { on_notice: 'ref.e.on_notice', already_applied: 'ref.e.already_applied', no_contact: 'ref.e.no_contact' }
+const useMyApplications = () => useQuery({ queryKey: ['referrals', 'applications'], queryFn: () => api.get(`${BASE}/internal-applications/mine`).then((r) => r.data) })
 
 function jobText(job, lang) {
   const tr = job.i18n?.[lang]
   return { title: tr?.title || job.title, description: tr?.description || job.description }
+}
+
+// A resume to attach (PDF, Word or a photo, up to 10 MB), checked as it is picked
+function ResumeField({ id, label, file, onFile, error, onError, testid, className = '' }) {
+  const { t } = useI18n()
+  const ref = useRef(null)
+  const pick = (e) => {
+    const x = e.target.files?.[0] || null
+    const bad = !x ? '' : !/\.(pdf|docx|jpe?g|png|webp)$/i.test(x.name) ? t('ref.e.file_type') : x.size > MAX_RESUME ? t('ref.e.file_big') : ''
+    onError(bad || undefined)
+    if (bad) { e.target.value = ''; onFile(null); return }
+    onFile(x)
+  }
+  return (
+    <div className={className}>
+      <label className="label" htmlFor={id}>{label} <span className="font-normal text-slate-400">{t('ref.optional')}</span></label>
+      <div className="flex items-center gap-2 min-w-0">
+        <input ref={ref} id={id} type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp"
+          className="block w-full min-w-0 text-sm" onChange={pick} {...errProps(id, error)} data-testid={testid} />
+        {(file || error) && (
+          <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-10 sm:min-w-10" aria-label={t('ref.remove_file')}
+            onClick={() => { onFile(null); onError(undefined); if (ref.current) ref.current.value = '' }}><X size={16} /></button>
+        )}
+      </div>
+      <FieldError id={`${id}-error`} text={error} />
+    </div>
+  )
 }
 
 /* ─────────────────────────────────────────────── refer form */
@@ -50,7 +85,6 @@ function jobText(job, lang) {
 function ReferForm({ job, title, onDone }) {
   const { t } = useI18n()
   const qc = useQueryClient()
-  const fileRef = useRef(null)
   const [f, setF] = useState({ name: '', phone: '', email: '', note: '' })
   const [file, setFile] = useState(null)
   const [errs, setErrs] = useState({})
@@ -83,13 +117,6 @@ function ReferForm({ job, title, onDone }) {
       focusFirstError()
     },
   })
-  const pickFile = (e) => {
-    const x = e.target.files?.[0] || null
-    setErrs((o) => ({ ...o, resume: undefined }))
-    if (x && !/\.(pdf|docx|jpe?g|png|webp)$/i.test(x.name)) { setErrs((o) => ({ ...o, resume: t('ref.e.file_type') })); e.target.value = ''; return }
-    if (x && x.size > MAX_RESUME) { setErrs((o) => ({ ...o, resume: t('ref.e.file_big') })); e.target.value = ''; return }
-    setFile(x)
-  }
   const submit = (e) => {
     e.preventDefault()
     const out = {}
@@ -133,18 +160,8 @@ function ReferForm({ job, title, onDone }) {
           <textarea id={id('note')} rows={2} className="input" value={f.note} onChange={set('note')} maxLength={500} {...errProps(id('note'), errs.note)} />
           <FieldError id={`${id('note')}-error`} text={errs.note} />
         </div>
-        <div className="sm:col-span-2">
-          <label className="label" htmlFor={id('resume')}>{t('ref.resume')} <span className="font-normal text-slate-400">{t('ref.optional')}</span></label>
-          <div className="flex items-center gap-2 min-w-0">
-            <input ref={fileRef} id={id('resume')} type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp"
-              className="block w-full min-w-0 text-sm" onChange={pickFile} {...errProps(id('resume'), errs.resume)} data-testid="ref-resume" />
-            {file && (
-              <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10" aria-label={t('ref.remove_file')}
-                onClick={() => { setFile(null); if (fileRef.current) fileRef.current.value = '' }}><X size={16} /></button>
-            )}
-          </div>
-          <FieldError id={`${id('resume')}-error`} text={errs.resume} />
-        </div>
+        <ResumeField id={id('resume')} label={t('ref.resume')} file={file} onFile={setFile} error={errs.resume} className="sm:col-span-2"
+          onError={(m) => setErrs((o) => ({ ...o, resume: m }))} testid="ref-resume" />
       </div>
       <FormError text={formErr} testid="ref-form-error" />
       <div className="flex flex-wrap gap-2 justify-end">
@@ -157,12 +174,84 @@ function ReferForm({ job, title, onDone }) {
   )
 }
 
+/* ─────────────────────────────────────────────── §77: apply for a job yourself */
+
+function ApplyDialog({ job, title, onClose }) {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const [note, setNote] = useState('')
+  const [file, setFile] = useState(null)
+  const [errs, setErrs] = useState({})
+  const [formErr, setFormErr] = useState('')
+  const id = (k) => `apply-${job.id}-${k}`
+  const send = useMutation({
+    mutationFn: () => {
+      const fd = new FormData()
+      fd.append('note', note.trim())                  // always one part: an empty form is not sent
+      if (file) fd.append('resume', file)
+      return api.post(`${BASE}/internal-jobs/${job.id}/apply`, fd).then((r) => r.data)
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['referrals', 'applications'] })
+      toast.success(t('ref.applied_ok', { job: title }))
+      onClose()
+    },
+    onError: (e) => {
+      const code = errorCode(e)
+      if (APPLY_CODES[code]) {
+        setErrs({})
+        setFormErr(t(APPLY_CODES[code]))
+        if (code === 'already_applied') qc.invalidateQueries({ queryKey: ['referrals', 'applications'] })
+        return
+      }
+      const fe = fieldErrors(e)
+      const out = {}
+      if (fe.note) out.note = sayErr(t, fe.note)
+      if (fe.resume) out.resume = sayErr(t, fe.resume)
+      setErrs(out)
+      const other = Object.keys(fe).find((k) => !['note', 'resume'].includes(k))
+      setFormErr(other === 'vacancy_id' ? t('ref.e.job_closed') : other ? sayErr(t, fe[other]) : Object.keys(out).length ? '' : errorText(e, t('ref.apply_failed')))
+      focusFirstError()
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    if (errs.resume) { focusFirstError(); return }
+    setFormErr('')
+    send.mutate()
+  }
+  const close = () => confirmDiscard(!!note.trim() || !!file) && onClose()
+  return (
+    <Modal title={t('ref.apply_for', { job: title })} onClose={close} testid="p11-apply-dialog">
+      <form onSubmit={submit} noValidate className="space-y-3">
+        <p className="text-sm text-slate-600">{t('ref.apply_intro')}</p>
+        <div>
+          <label className="label" htmlFor={id('note')}>{t('ref.note')} <span className="font-normal text-slate-400">{t('ref.optional')}</span></label>
+          <textarea id={id('note')} rows={3} className="input" value={note} maxLength={500} dir="auto" data-testid="p11-apply-note"
+            onChange={(e) => { setNote(e.target.value); setErrs((o) => ({ ...o, note: undefined })); setFormErr('') }} {...errProps(id('note'), errs.note)} />
+          <FieldError id={`${id('note')}-error`} text={errs.note} />
+        </div>
+        <ResumeField id={id('resume')} label={t('ref.my_resume')} file={file} onFile={(x) => { setFile(x); setFormErr('') }} error={errs.resume}
+          onError={(m) => setErrs((o) => ({ ...o, resume: m }))} testid="p11-apply-resume" />
+        <FormError text={formErr} testid="p11-apply-error" />
+        <div className="flex flex-wrap gap-2 justify-end">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}>{t('ref.cancel')}</button>
+          <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending} data-testid="p11-apply-send">
+            {send.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />} {send.isPending ? t('ref.sending') : t('ref.apply_send')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 /* ─────────────────────────────────────────────── a job */
 
-function Job({ job }) {
+function Job({ job, applied }) {
   const { t, lang, fmtDate } = useI18n()
   const [more, setMore] = useState(false)
   const [refer, setRefer] = useState(false)
+  const [applying, setApplying] = useState(false)
   const { title, description } = jobText(job, lang)
   const facts = [
     job.employment_type && (t(`ref.emp.${job.employment_type}`).startsWith('ref.') ? job.employment_type : t(`ref.emp.${job.employment_type}`)),
@@ -190,12 +279,80 @@ function Job({ job }) {
       {job.pay && <p className="text-sm text-slate-700">{job.pay}</p>}
       {more && description && <p className="text-sm text-slate-700 whitespace-pre-wrap break-words" dir="auto">{description}</p>}
       {refer ? <ReferForm job={job} title={title} onDone={() => setRefer(false)} /> : (
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" className="btn-primary text-sm" onClick={() => setRefer(true)} data-testid="ref-open-form"><UserPlus size={15} /> {t('ref.refer')}</button>
-          {description && <button type="button" className="btn-secondary text-sm" onClick={() => setMore(!more)} aria-expanded={more}>{more ? t('ref.hide') : t('ref.details')}</button>}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" className="btn-primary text-sm min-h-11 sm:min-h-0" onClick={() => setRefer(true)} data-testid="ref-open-form"><UserPlus size={15} /> {t('ref.refer')}</button>
+          {applied ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-800 px-2.5 py-1 text-sm font-medium max-w-full break-words" data-testid="p11-job-applied">
+              <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" /> {t('ref.you_applied')} · {wordOf(t, applied.stage)}
+            </span>
+          ) : (
+            <button type="button" className="btn-secondary text-sm min-h-11 sm:min-h-0" onClick={() => setApplying(true)} data-testid="p11-job-apply">
+              <Send size={15} aria-hidden="true" /> {t('ref.apply')}
+            </button>
+          )}
+          {description && <button type="button" className="btn-secondary text-sm min-h-11 sm:min-h-0" onClick={() => setMore(!more)} aria-expanded={more}>{more ? t('ref.hide') : t('ref.details')}</button>}
         </div>
       )}
+      {applying && <ApplyDialog job={job} title={title} onClose={() => setApplying(false)} />}
     </li>
+  )
+}
+
+/* ─────────────────────────────────────────────── §77: my applications */
+
+function MyApplications({ q, titleOf }) {
+  const { t, fmtDate } = useI18n()
+  const qc = useQueryClient()
+  const [asking, setAsking] = useState(null)
+  const day = (d) => fmtDate(d, { day: 'numeric', month: 'short', year: 'numeric' })
+  const withdraw = useMutation({
+    mutationFn: (a) => api.post(`${BASE}/internal-applications/${a.id}/withdraw`).then((r) => r.data),
+    onSuccess: (a) => {
+      qc.invalidateQueries({ queryKey: ['referrals', 'applications'] })
+      toast.success(t('ref.withdrawn_ok', { job: titleOf(a.vacancy_id, a.title) }))
+      setAsking(null)
+    },
+    onError: (e) => {
+      qc.invalidateQueries({ queryKey: ['referrals', 'applications'] })
+      toast.error(errorCode(e) === 'application_closed' ? t('ref.e.app_closed') : errorText(e, t('ref.withdraw_failed')))
+      setAsking(null)
+    },
+  })
+  return (
+    <section className="space-y-3" aria-labelledby="ref-apps-title" data-testid="p11-my-applications">
+      <h2 id="ref-apps-title" className="text-lg font-semibold text-slate-900">{t('ref.my_apps')}</h2>
+      {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('ref.apps_error')} /> : !q.data.length ? (
+        <div className="card"><EmptyState icon={Briefcase} compact title={t('ref.apps_empty')} testid="p11-my-applications-empty" /></div>
+      ) : (
+        <ul className="card divide-y divide-slate-100">
+          {q.data.map((a) => {
+            const w = WORDS[a.stage]
+            return (
+              <li key={a.id} className="p-3 flex flex-wrap items-center gap-2" data-testid="p11-my-application-row">
+                <div className="flex-1 min-w-[12rem]">
+                  <p className="font-medium text-slate-900 break-words" dir="auto">{titleOf(a.vacancy_id, a.title)} <span className="font-mono text-xs text-slate-400" dir="ltr">{a.code}</span></p>
+                  <p className="text-xs text-slate-500">{t('ref.applied_on', { date: day(a.applied_at) })}</p>
+                </div>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-medium max-w-full break-words ${WORD_TONE[w] || 'bg-slate-100 text-slate-700'}`} data-testid="p11-my-application-stage">
+                  {wordOf(t, a.stage)}
+                </span>
+                {!a.closed && (
+                  <button type="button" className="btn-secondary text-sm min-h-11 sm:min-h-0" onClick={() => setAsking(a)} data-testid="p11-app-withdraw">
+                    <Undo2 size={15} aria-hidden="true" /> {t('ref.withdraw')}
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {asking && (
+        <ConfirmDialog title={t('ref.withdraw_title')} confirmLabel={withdraw.isPending ? t('ref.withdrawing') : t('ref.withdraw')} cancelLabel={t('ref.keep')}
+          danger busy={withdraw.isPending} onConfirm={() => withdraw.mutate(asking)} onClose={() => setAsking(null)} testid="p11-app-withdraw-confirm">
+          <p>{t('ref.withdraw_text', { job: titleOf(asking.vacancy_id, asking.title) })}</p>
+        </ConfirmDialog>
+      )}
+    </section>
   )
 }
 
@@ -241,6 +398,13 @@ export default function JobsReferrals() {
   const { t, lang } = useI18n()
   const [q, setQ] = useState('')
   const jobs = useQuery({ queryKey: ['referrals', 'jobs'], queryFn: () => api.get(`${BASE}/internal-jobs`).then((r) => r.data), staleTime: 60_000 })
+  const apps = useMyApplications()
+  const appliedTo = Object.fromEntries((apps.data || []).map((a) => [a.vacancy_id, a]))
+  // a job still open shows in the person's language
+  const titleOf = (vacancyId, fallback) => {
+    const j = (jobs.data || []).find((x) => x.id === vacancyId)
+    return j ? jobText(j, lang).title : fallback
+  }
   const words = q.trim().toLowerCase()
   const rows = (jobs.data || []).filter((j) => {
     if (!words) return true
@@ -267,9 +431,10 @@ export default function JobsReferrals() {
         {jobs.isLoading ? <LoadingSpinner /> : jobs.isError ? <LoadError error={jobs.error} onRetry={jobs.refetch} retrying={jobs.isFetching} fallback={t('ref.load_error')} /> : !rows.length ? (
           <div className="card"><EmptyState icon={words ? Search : Briefcase} compact title={words ? t('ref.no_match') : t('ref.no_jobs')} testid="ref-no-jobs" /></div>
         ) : (
-          <ul className="space-y-3">{rows.map((j) => <Job key={j.id} job={j} />)}</ul>
+          <ul className="space-y-3">{rows.map((j) => <Job key={j.id} job={j} applied={appliedTo[j.id]} />)}</ul>
         )}
       </section>
+      <MyApplications q={apps} titleOf={titleOf} />
       <Mine />
     </div>
   )

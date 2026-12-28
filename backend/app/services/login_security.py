@@ -60,8 +60,12 @@ def not_own_password(user, fields: dict[str, str | None]) -> None:
 
 # ─────────────────────────────────────────────────────────────── policy
 
+MFA_LEVELS = ("none", "hr", "hr_managers", "everyone")      # §77: who needs two-step sign-in after a password
+
+
 def _defaults() -> dict:
     return {"mfa_required_for_hr": bool(settings.MFA_REQUIRED_FOR_HR),
+            "mfa_required_for": "hr" if settings.MFA_REQUIRED_FOR_HR else "none",
             "mfa_grace_days": int(settings.MFA_GRACE_DAYS),
             "lockout_attempts": 5, "lockout_minutes": 15,
             "password_expiry_days": 0,          # 0 = passwords never expire
@@ -84,13 +88,32 @@ def policy(db: Session) -> dict:
     for k, v in (saved or {}).items():
         if k in out:
             out[k] = v
+    if "mfa_required_for" not in (saved or {}) or out["mfa_required_for"] not in MFA_LEVELS:   # saved before §77
+        out["mfa_required_for"] = "hr" if out["mfa_required_for_hr"] else "none"
     return out
+
+
+def mfa_covers(pol: dict, emp: Employee) -> bool:
+    """§77: whether the two-step rule covers this person's role (HR only, HR and managers, or everyone)."""
+    level = pol.get("mfa_required_for") or ("hr" if pol.get("mfa_required_for_hr") else "none")
+    return {"hr": emp.role == "admin", "hr_managers": emp.role in ("admin", "manager"),
+            "everyone": True}.get(level, False)
 
 
 def save_policy(db: Session, changes: dict) -> dict:
     cur = policy(db)
     for k, v in changes.items():
         if k not in cur or v is None:
+            continue
+        if k == "mfa_required_for":                          # §77: the old flag follows
+            if v not in MFA_LEVELS:
+                raise _err(k, "none, hr, hr_managers or everyone")
+            cur[k], cur["mfa_required_for_hr"] = v, v != "none"
+            continue
+        if k == "mfa_required_for_hr" and "mfa_required_for" not in changes:   # an older client's on / off
+            cur[k] = bool(v)
+            cur["mfa_required_for"] = ("hr" if cur["mfa_required_for"] == "none" else cur["mfa_required_for"]) \
+                if v else "none"
             continue
         if k in ("mfa_required_for_hr", "hr_must_use_app"):
             cur[k] = bool(v)
@@ -258,17 +281,17 @@ def _demo_exempt(emp: Employee) -> bool:
 
 
 def requirement(db: Session, emp: Employee, start: bool = False) -> dict:
-    """{required, enforced, due, app_only}. HR-type accounts (role admin) need MFA when the
-    policy says so; it is enforced (set up during sign-in) once the grace period
+    """{required, enforced, due, app_only}. The people the policy covers (§77: HR, HR and managers, or everyone)
+    need MFA; it is enforced (set up during sign-in) once the grace period
     that started on their first sign-in under the rule is over. `start` records
     that start (at sign-in). Roadmap 18 A: either method meets the rule, unless the policy
     says HR must use the authenticator app (`app_only`)."""
     from app.services import mfa
     pol = policy(db)
-    required = bool(pol["mfa_required_for_hr"]) and emp.role == "admin" and not _demo_exempt(emp)
+    required = mfa_covers(pol, emp) and emp.is_active and not _demo_exempt(emp)     # §77: by role
     if not required:
         return {"required": False, "enforced": False, "due": None, "app_only": False}
-    app_only = bool(pol.get("hr_must_use_app"))
+    app_only = bool(pol.get("hr_must_use_app")) and emp.role == "admin"
     if mfa.has_app(db, emp) or (not app_only and mfa.has_code(db, emp)):
         return {"required": True, "enforced": True, "due": None, "app_only": app_only}
     st = mfa.state(db, emp, create=start)

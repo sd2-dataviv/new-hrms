@@ -423,7 +423,7 @@ export default function App() {
             <Route path="shortlist" element={later(<HiringShortlist />)} />
             <Route path="drives" element={<ProtectedRoute adminOnly>{later(<HiringDrives />)}</ProtectedRoute>} />
             <Route path="drives/:id" element={<ProtectedRoute adminOnly>{later(<HiringDrivePage />)}</ProtectedRoute>} />
-            <Route path="templates" element={<ProtectedRoute adminOnly>{later(<HiringTemplates />)}</ProtectedRoute>} />
+            <Route path="templates" element={later(<HiringTemplates />)} />
             <Route path="pool" element={<ProtectedRoute adminOnly>{later(<HiringPool />)}</ProtectedRoute>} />
             <Route path="conversations" element={<ProtectedRoute adminOnly>{later(<HiringConversations />)}</ProtectedRoute>} />
             <Route path="channels" element={<ProtectedRoute adminOnly>{later(<HiringChannels />)}</ProtectedRoute>} />

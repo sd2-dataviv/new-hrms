@@ -24,7 +24,7 @@ ACTIONABLE.push('supplies_request')   // 76: a manager approves or rejects a sup
 // [filter, message key] (inbox.js)
 const FILTERS = [
   ['all', 'f.all'], ['leave', 'k.leave'], ['overtime', 'k.overtime'], ['correction', 'f.correction'],
-  ['access_request', 'f.access'], ['journey_task', 'f.tasks'], ['probation', 'f.reviews'], ['exit', 'f.exits'], ['expense', 'f.expenses'], ['travel', 'k.travel'], ['help', 'k.help'], ['policy', 'f.policies'], ['document', 'f.documents'], ['profile_change', 'f.profiles'], ['job_change', 'f.job_changes'], ['pay_revision', 'f.pay_revisions'], ['review', 'f.performance'], ['pip', 'f.pips'], ['survey', 'f.surveys'], ['course', 'f.courses'], ['feed_report', 'f.reported'], ['award_nomination', 'f.awards'], ['okr_checkin', 'f.okrs'], ['feedback_request', 'f.feedback'], ['one_on_one', 'f.one_on_ones'], ['reminders', 'f.reminders'],
+  ['access_request', 'f.access'], ['journey_task', 'f.tasks'], ['probation', 'f.reviews'], ['exit', 'f.exits'], ['expense', 'f.expenses'], ['travel', 'k.travel'], ['help', 'k.help'], ['policy', 'f.policies'], ['document', 'f.documents'], ['profile_change', 'f.profiles'], ['job_change', 'f.job_changes'], ['pay_revision', 'f.pay_revisions'], ['review', 'f.performance'], ['pip', 'f.pips'], ['survey', 'f.surveys'], ['course', 'f.courses'], ['feed_report', 'f.reported'], ['award_nomination', 'f.awards'], ['okr_checkin', 'f.okrs'], ['feedback_request', 'f.feedback'], ['one_on_one', 'f.one_on_ones'], ['jd_proposal', 'f.jd_proposals'], ['privacy_request', 'f.privacy'], ['reminders', 'f.reminders'],
 ]
 const TASK = 'journey_task'
 // Phase 13: a resignation. The manager's one action is labelled ("Acknowledge"); HR's items only open the exit.
@@ -52,7 +52,8 @@ const HELP = 'help'
 // Phase 14 D: a policy to read and accept. No actions: it opens the policy.
 const POLICY = 'policy'
 const OKR_KINDS = ['okr_checkin', 'feedback_request', 'one_on_one']          // Phase 15 C: they open their page
-const isReminder = (kind) => !ACTIONABLE.includes(kind) && kind !== TASK && kind !== EXIT && kind !== HELP && kind !== POLICY && !isProbation(kind) && !OKR_KINDS.includes(kind) && kind !== 'pay_revision' && kind !== 'survey' && kind !== 'course' && kind !== 'feed_report' && kind !== 'award_nomination' && kind !== 'letter_sign'
+const LINK_KINDS = ['jd_proposal', 'privacy_request']          // §77: no actions here, they open their page
+const isReminder = (kind) => !ACTIONABLE.includes(kind) && kind !== TASK && kind !== EXIT && kind !== HELP && kind !== POLICY && !isProbation(kind) && !OKR_KINDS.includes(kind) && !LINK_KINDS.includes(kind) && kind !== 'pay_revision' && kind !== 'survey' && kind !== 'course' && kind !== 'feed_report' && kind !== 'award_nomination' && kind !== 'letter_sign'
 const KIND_TONE = {
   leave: 'bg-sky-50 text-sky-700', overtime: 'bg-orange-50 text-orange-700', correction: 'bg-violet-50 text-violet-700',
   access_request: 'bg-amber-50 text-amber-800', journey_task: 'bg-emerald-50 text-emerald-700',
@@ -68,6 +69,7 @@ const KIND_TONE = {
   okr_checkin: 'bg-brand-50 text-brand-700', feedback_request: 'bg-emerald-50 text-emerald-700', one_on_one: 'bg-sky-50 text-sky-800',
   advert: 'bg-amber-50 text-amber-800', shortlist: 'bg-emerald-50 text-emerald-700',
   supplies_request: 'bg-lime-50 text-lime-800', supplies_issue: 'bg-lime-50 text-lime-800', supplies_order: 'bg-lime-50 text-lime-800', supplies_adjustment: 'bg-lime-50 text-lime-800',   // 76
+  jd_proposal: 'bg-brand-50 text-brand-700', privacy_request: 'bg-amber-50 text-amber-800',   // §77
 }
 const KIND_LABEL = {
   leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access Request', journey_task: 'Task',
@@ -79,6 +81,7 @@ const KIND_LABEL = {
   payroll_check: 'Payroll', payroll_check_returned: 'Payroll',   // Phase 5: a new hire's pay, bank and IDs
   incentive_run: 'Incentive', incentive_line: 'Incentive', incentive_returned: 'Incentive', payroll_sent: 'Payroll',   // Phase 7
   supplies_request: 'Supplies', supplies_issue: 'Supplies', supplies_order: 'Supplies', supplies_adjustment: 'Supplies',   // 76
+  jd_proposal: 'JD Template Change', privacy_request: 'Privacy Request',   // §77
 }
 // The chip in the reader's language (KIND_LABEL stays English: the server's titles start with it)
 const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review',

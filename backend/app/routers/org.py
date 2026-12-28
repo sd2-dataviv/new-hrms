@@ -779,6 +779,14 @@ class DocIn(BaseModel):
     issue_date: Optional[date] = None
     expiry_date: Optional[date] = None
     notes: Optional[str] = Field(None, max_length=300)
+    review_date: Optional[date] = None               # §77: HR re-checks it by then
+
+    @field_validator("review_date")
+    @classmethod
+    def review_in_range(cls, v):
+        if v is not None and not (date(2000, 1, 1) <= v <= date.today() + timedelta(days=10 * 366)):
+            raise ValueError("A review date within 10 years from today")
+        return v
 
     @field_validator("kind")
     @classmethod
@@ -837,6 +845,11 @@ def _mask(number: str | None) -> str | None:
     return number if len(number) <= 4 else "•" * (len(number) - 4) + number[-4:]
 
 
+def _review(d: EmployeeIdDocument, today: date) -> dict:
+    from app.services.vault import review_view
+    return review_view(d, today)
+
+
 def _doc_view(d: EmployeeIdDocument, today: date, full: bool, hidden: bool = False, can_reveal: bool = False) -> dict:
     return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS[d.kind],
             "number": None if hidden else d.number if full else _mask(d.number), "issuing_country": d.issuing_country,
@@ -846,6 +859,7 @@ def _doc_view(d: EmployeeIdDocument, today: date, full: bool, hidden: bool = Fal
             "days_left": (d.expiry_date - today).days if d.expiry_date else None,
             "status": _status(d, today), "work_authorisation": d.kind in WORK_AUTH_KINDS,
             "notes": None if hidden else d.notes,
+            **_review(d, today),                                                         # §77
             "restricted": bool(getattr(d, "restricted", False)), "hidden": hidden,       # Phase 5
             # Phase 14 D: HR's check and the file (the vault)
             "check": getattr(d, "status", "verified"), "reject_reason": getattr(d, "reject_reason", None),
@@ -883,6 +897,13 @@ def list_documents(employee_id: int, db: Session = Depends(get_db),
     return [_number_view(db, current_user, d) for d in rows]
 
 
+def _review_not_old(v, before=None) -> None:
+    """§77: a new or changed review date at most a year back (an overdue one kept as it is may be older)."""
+    if v is not None and v != before and v < date.today() - timedelta(days=366):
+        raise HTTPException(422, [{"loc": ["body", "review_date"], "type": "value_error",
+                                   "msg": "A review date between a year ago and 10 years from today"}])
+
+
 @router.post("/employees/{employee_id}/documents", status_code=201)
 def add_document(employee_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
@@ -891,7 +912,10 @@ def add_document(employee_id: int, payload: DocIn, request: Request, db: Session
     if looks_masked(payload.number):
         raise HTTPException(422, [{"loc": ["body", "number"], "type": "value_error", "msg": "Type the full number"}])
     _same_number(db, payload, emp.id)
+    _review_not_old(payload.review_date)
     d = EmployeeIdDocument(employee_id=emp.id, **payload.model_dump(), created_by=current_user.id)
+    from app.services.vault import apply_category_defaults
+    apply_category_defaults(db, d)                                    # §77: restricted / review by category
     db.add(d)
     db.flush()
     from app.services.vault import replaces
@@ -927,6 +951,10 @@ def update_document(doc_id: int, payload: DocIn, request: Request, db: Session =
     d = _doc_or_404(db, doc_id, current_user, request)
     from app.services.field_security import looks_masked
     data = payload.model_dump()
+    if "review_date" not in payload.model_fields_set:   # §77: a client that does not send it keeps it
+        data.pop("review_date")
+    else:
+        _review_not_old(data["review_date"], d.review_date)
     if looks_masked(data["number"]):                     # §66 phase 6: sent back masked = unchanged
         data.pop("number")
     else:

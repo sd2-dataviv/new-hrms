@@ -12,7 +12,7 @@ Roadmap 18: the second way of two-step sign-in (a code to the verified email and
            authenticator) and the people whose email / phone is not verified yet.
 """
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from jwt import PyJWTError as JWTError
@@ -48,6 +48,7 @@ class SignOutBody(BaseModel):
 
 class PolicyBody(BaseModel):
     mfa_required_for_hr: Optional[bool] = None
+    mfa_required_for: Optional[Literal["none", "hr", "hr_managers", "everyone"]] = None   # §77
     mfa_grace_days: Optional[int] = None
     lockout_attempts: Optional[int] = None
     lockout_minutes: Optional[int] = None
@@ -202,8 +203,8 @@ def my_mfa_disable(body: ReauthBody, request: Request, db: Session = Depends(get
     if not mfa.is_enabled(db, me):
         raise HTTPException(409, "Two-step sign-in is not on.")
     if login_security.requirement(db, me)["required"]:
-        raise HTTPException(409, "Two-step sign-in is required for HR accounts, so it can't be turned off. "
-                                 "To move it to a new phone, ask another HR person to reset it.")
+        raise HTTPException(409, "Two-step sign-in is required for your account, so it can't be turned off. "
+                                 "To move it to a new phone, ask HR to reset it.")
     _reauth(db, me, body, request)
     mfa.turn_off(db, me)
     db.commit()
@@ -236,8 +237,8 @@ def _keeps_requirement(db: Session, emp: Employee, removing: str) -> None:
     app_left = mfa.has_app(db, emp) and removing != "app"
     code_left = mfa.has_code(db, emp) and removing != "code" and not need.get("app_only")
     if not (app_left or code_left):
-        raise HTTPException(409, "Two-step sign-in is required for HR accounts, so your last way to do it can't be "
-                                 "removed. Set up the other way first, or ask another HR person to reset it.")
+        raise HTTPException(409, "Two-step sign-in is required for your account, so your last way to do it can't be "
+                                 "removed. Set up the other way first, or ask HR to reset it.")
 
 
 @router.post("/mfa/code/enable")

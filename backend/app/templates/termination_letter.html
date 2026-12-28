@@ -1,0 +1,37 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}{% if kind == "not_confirmed" %}NON-CONFIRMATION OF EMPLOYMENT{% else %}TERMINATION OF EMPLOYMENT{% endif %}{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }}{% endblock %}
+
+{% block content %}
+  <p>Dear <b>{{ employee.name }}</b>,</p>
+
+  {% if kind == "not_confirmed" %}
+  <p>We write to tell you that your employment as <b>{{ employee.designation }}</b> in the
+     <b>{{ employee.department }}</b> department will not be confirmed after your probation.</p>
+  {% else %}
+  <p>We write to tell you that your employment as <b>{{ employee.designation }}</b> in the
+     <b>{{ employee.department }}</b> department is terminated.</p>
+  {% endif %}
+  {% if reason %}<p>Reason: {{ reason }}</p>{% endif %}
+
+  <p>Your last working day is <b>{{ last_working_day }}</b>.
+     {% if notice_pay_days %}You will be paid {{ notice_pay_days }} days' pay in lieu of notice in your full and final
+     settlement.{% endif %}</p>
+
+  {% if assets %}
+  <p>Please return these company items on or before your last working day:</p>
+  <table class="info">
+    {% for a in assets %}<tr><td class="k">{{ a.tag }}</td><td>{{ a.name }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+
+  {% if loans %}
+  <p>These balances are open and will be recovered in your full and final settlement:</p>
+  <table class="info">
+    {% for l in loans %}<tr><td class="k">{{ l.kind }}</td><td>{{ currency_label }} {{ l.balance }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+
+  <p>Your full and final settlement will be worked out after your last working day and sent to you.</p>
+{% endblock %}

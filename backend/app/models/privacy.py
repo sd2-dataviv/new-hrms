@@ -9,10 +9,11 @@ Phase 17 C: privacy (India's DPDP Act 2023, the Gulf's data-protection laws).
   LegalHold       retention skips this person (a dispute, an inspection) until released
   RetentionMark   what the retention job has done to a person, so nothing is removed twice
   DataBreach      the breach log: when found, what and who was affected, when the Board and the people were told
+  PrivacyRequest  §77: a data request (access, correction, deletion, objection) with its due day and outcome
 """
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 
 from app.core.database import Base
 
@@ -93,3 +94,34 @@ class DataBreach(Base):
     created_by           = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at           = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at           = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+REQUEST_KINDS = ("access", "correction", "deletion", "objection", "other")
+REQUEST_STATUSES = ("open", "in_progress", "done", "refused")
+
+
+class PrivacyRequest(Base):
+    """§77: one data request. An employee files it in the app, or HR records one that came by mail or letter
+    (then `employee_id` may be empty: someone outside, e.g. a former applicant)."""
+    __tablename__ = "privacy_requests"
+
+    id                = Column(Integer, primary_key=True, index=True)
+    kind              = Column(String(12), nullable=False)
+    employee_id       = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True, index=True)
+    requester_name    = Column(String(120), nullable=False)
+    requester_contact = Column(String(150), nullable=True)
+    details           = Column(Text, nullable=False)
+    channel           = Column(String(10), nullable=False, default="app")     # app / email / letter / in_person
+    received_at       = Column(DateTime, nullable=False, default=datetime.utcnow)
+    due_on            = Column(Date, nullable=False, index=True)
+    extended_to       = Column(Date, nullable=True)
+    extension_reason  = Column(String(300), nullable=True)
+    status            = Column(String(12), nullable=False, default="open", index=True)
+    owner_id          = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    outcome           = Column(Text, nullable=True)
+    history           = Column(JSON, nullable=False, default=list)            # [{at, by, action, note}]
+    closed_at         = Column(DateTime, nullable=True)
+    closed_by         = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    created_by        = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    created_at        = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at        = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)

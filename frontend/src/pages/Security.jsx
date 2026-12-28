@@ -17,9 +17,9 @@ import { SignInRow, isPhone } from '../components/securityCommon'
 import { VerifyContact } from '../components/VerifyContact'   // roadmap 18 D
 
 /* Phase 17 A: Sign-in security (/security), everyone. Two-step sign-in with an authenticator
- * app (required for HR accounts, optional for everyone else), recovery codes, "Where you're
- * signed in" (sign out one or all), remembered devices and the last 20 sign-ins. HR also sets
- * the policy here (MFA for HR and the grace period, the lock, an optional password expiry).
+ * app (§77: required for HR, HR and managers, or everyone, as the policy says; optional for the rest),
+ * recovery codes, "Where you're signed in" (sign out one or all), remembered devices and the last 20
+ * sign-ins. HR also sets the policy here (who needs MFA and the grace period, the lock, an optional password expiry).
  * Roadmap 18: the second way (a code to the verified email and phone) and the default, "Verify"
  * my email / phone, and HR's official accounts card (allowed domains, codes to all channels or the
  * first, HR must use the authenticator, who is not verified yet). */
@@ -141,8 +141,8 @@ function MfaCard({ mfa, methods, contacts }) {
           role="status" data-testid="sec-mfa-required">
           <ShieldAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{mfa.enforced
-            ? 'Required for HR accounts. You will be asked to set it up at your next sign-in.'
-            : `Required for HR accounts from ${fmtDay(mfa.setup_due)}. Set it up before then.`}</span>
+            ? 'Your company asks you to use it. You will be asked to set it up at your next sign-in.'
+            : `Your company asks you to set it up by ${fmtDay(mfa.setup_due)}.`}</span>
         </p>
       )}
       {mfa.enabled && m.app_only && !m.met && (
@@ -253,8 +253,8 @@ function MfaCard({ mfa, methods, contacts }) {
               {mfa.required ? (
                 <p className="w-full text-xs text-slate-500">
                   {lastWayRequired
-                    ? 'Required for HR accounts, so your last way can\'t be removed. Set up the other way first, or ask another HR person to reset it.'
-                    : 'Required for HR accounts, so it can\'t be turned off.'}
+                    ? 'Your company requires it, so your last way can\'t be removed. Set up the other way first, or ask HR to reset it.'
+                    : 'Your company requires it, so it can\'t be turned off.'}
                 </p>
               ) : (
                 <button type="button" onClick={() => setMode('off')} className="btn-secondary min-h-11 sm:min-h-0 text-red-700" data-testid="sec-mfaoff-open">
@@ -412,9 +412,18 @@ function SignInsCard() {
   )
 }
 
+// §77 [value, label, who it covers]: the server's MFA_LEVELS (services/login_security.py)
+const MFA_LEVELS = [
+  ['none', 'No One', 'Nobody has to use it; anyone may turn it on for themselves.'],
+  ['hr', 'HR Only', 'HR accounts must set it up; managers and employees may turn it on.'],
+  ['hr_managers', 'HR and Managers', 'HR and managers must set it up; employees may turn it on.'],
+  ['everyone', 'Everyone', 'Every account must set it up, workers too.'],
+]
+const mfaLevel = (p) => (MFA_LEVELS.some(([k]) => k === p?.mfa_required_for) ? p.mfa_required_for : p?.mfa_required_for_hr ? 'hr' : 'none')
+
 // [key, label, hint, min, max]: the server's LIMITS (services/login_security.py)
 const POLICY_FIELDS = [
-  ['mfa_grace_days', 'Days HR accounts have to set it up', 'After this many days from their first sign-in under the rule, it is asked during sign-in.', 0, 90],
+  ['mfa_grace_days', 'Days people have to set it up', 'After this many days from their first sign-in under the rule, it is asked during sign-in.', 0, 90],
   ['lockout_attempts', 'Wrong tries before the account locks', 'Wrong passwords and wrong codes both count.', 3, 20],
   ['lockout_minutes', 'Minutes the account stays locked', 'The person and HR are told.', 1, 1440],
   ['password_expiry_days', 'Passwords expire after (days)', '0 = never (the default). Otherwise at least 30.', 0, 730],
@@ -433,14 +442,16 @@ function PolicyCard() {
   const [error, setError] = useState('')
   const refs = useRef({})
   const values = form || q.data
+  const level = mfaLevel(values)
+  const who = MFA_LEVELS.find(([k]) => k === level)
   const save = useMutation({
     mutationFn: () => api.put('/api/security/policy', {
-      mfa_required_for_hr: !!values.mfa_required_for_hr,
+      mfa_required_for: level,            // §77: the server keeps mfa_required_for_hr in step
       ...Object.fromEntries(POLICY_FIELDS.map(([k]) => [k, values[k] === '' ? null : Number(values[k])])),
     }).then((r) => r.data),
     onSuccess: (d) => { qc.setQueryData(['security-policy'], d); setForm(null); setErrors({}); setError(''); toast.success('Sign-in policy saved') },
     onError: (e) => {
-      const r = splitErrors(e, POLICY_FIELDS.map(([k]) => k), 'Could not save the policy')
+      const r = splitErrors(e, [...POLICY_FIELDS.map(([k]) => k), 'mfa_required_for'], 'Could not save the policy')
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
@@ -465,12 +476,19 @@ function PolicyCard() {
           if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
           save.mutate()
         }}>
-          <label className="flex min-h-11 items-start gap-2.5 text-sm text-slate-800">
-            <input type="checkbox" checked={!!values.mfa_required_for_hr} onChange={(e) => set('mfa_required_for_hr', e.target.checked)}
-              className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300" data-testid="sec-policy-mfa" />
-            <span>Two-step sign-in required for HR accounts
-              <span className="block text-xs text-slate-500">Everyone else may turn it on; workers are never forced.</span></span>
-          </label>
+          <div data-testid="sec-policy-mfa">
+            <label htmlFor="sec-policy-mfa-for" className="label">Two-Step Sign-in Required For</label>
+            <select id="sec-policy-mfa-for" value={level} onChange={(e) => set('mfa_required_for', e.target.value)}
+              className="input min-h-11 sm:max-w-xs" data-testid="p11-sec-policy-mfa-for"
+              {...(errors.mfa_required_for ? errProps('sec-policy-mfa-for', errors.mfa_required_for) : { 'aria-describedby': 'sec-policy-mfa-for-hint' })}>
+              {MFA_LEVELS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+            <FieldError id="sec-policy-mfa-for-error" text={errors.mfa_required_for} />
+            <p id="sec-policy-mfa-for-hint" className="mt-1 text-xs text-slate-500" data-testid="p11-sec-policy-mfa-hint">
+              {who[2]}
+              {level !== 'none' && ' Same grace period for all. It is asked after a password or single sign-on, not after a one-time code (the code already proves the phone); HR can\'t sign in with a code.'}
+            </p>
+          </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {POLICY_FIELDS.map(([k, label, hint, lo, hi]) => (
               <div key={k}>

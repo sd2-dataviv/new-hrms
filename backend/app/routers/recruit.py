@@ -9,6 +9,7 @@
   /recruit/pool/search, /recruit/pool/invite
   §70: /recruit/vacancies/{id}/advert/ask|approve|changes, /recruit/vacancies/{id}/send-to-manager|regrets,
        /recruit/shortlist[/{id}/decide|/{id}/files/{fid}], /recruit/applications/{id}/prescreen
+  §77: /recruit/templates/{id}/versions|restore|file|proposals, /recruit/template-proposals[/{id}/approve|return|withdraw]
 """
 from datetime import date
 from typing import Any, Literal, Optional
@@ -65,6 +66,7 @@ class SettingsIn(BaseModel):
     panel_sees_pay: Optional[bool] = None
     rating_sheet: Optional[dict] = None
     reason_codes: Optional[list] = Field(None, max_length=30)
+    internal_tell_manager: Optional[bool] = None    # §77
 
 
 @router.get("/lookups")
@@ -124,6 +126,7 @@ class TemplateIn(BaseModel):
     grade_id: Optional[int] = Field(None, ge=1, le=2_147_483_647)
     entity_id: Optional[int] = Field(None, ge=1, le=2_147_483_647)
     is_active: Optional[bool] = None
+    version_note: Optional[str] = Field(None, max_length=300)       # §77: what this save changes
 
 
 @router.get("/templates")
@@ -140,15 +143,106 @@ def list_templates(active: Optional[bool] = None, designation: Optional[str] = N
 @router.post("/templates")
 def create_template(body: TemplateIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     data = _dump(body)
+    note = data.pop("version_note", None)
     if not data.get("name") or not data.get("designation"):
         raise err("name", "A name and a designation")
-    return vac_svc.template_view(vac_svc.template_save(db, user, data))
+    return vac_svc.template_view(vac_svc.template_save(db, user, data, note=note))
 
 
 @router.put("/templates/{tid}")
 def update_template(tid: int, body: TemplateIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     t = get_or_404(db, JobTemplate, tid, "Template")
-    return vac_svc.template_view(vac_svc.template_save(db, user, _dump(body), t))
+    data = _dump(body)
+    note = data.pop("version_note", None)
+    return vac_svc.template_view(vac_svc.template_save(db, user, data, t, note=note))
+
+
+# §77: versions, the JD document, managers' proposals
+
+class RestoreIn(BaseModel):
+    version: int = Field(..., ge=1)
+
+
+class ProposalIn(BaseModel):
+    changes: dict
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class DecideNoteIn(BaseModel):
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.get("/templates/{tid}/versions")
+def template_versions(tid: int, db: Session = Depends(get_db), user: Employee = Depends(hr_or_manager)):
+    from app.services import job_template_versions as jtv
+    return jtv.versions(db, get_or_404(db, JobTemplate, tid, "Template"))
+
+
+@router.post("/templates/{tid}/restore")
+def restore_template(tid: int, body: RestoreIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    from app.services import job_template_versions as jtv
+    return vac_svc.template_view(jtv.restore(db, get_or_404(db, JobTemplate, tid, "Template"), body.version, user))
+
+
+@router.post("/templates/{tid}/file")
+async def template_file_upload(tid: int, file: UploadFile = File(...), db: Session = Depends(get_db),
+                               user: Employee = Depends(require_admin)):
+    from app.services import job_template_versions as jtv, vault
+    t = get_or_404(db, JobTemplate, tid, "Template")
+    return vac_svc.template_view(jtv.save_file(db, t, user, file.filename or "jd.pdf", await file.read(vault.MAX_FILE + 1)))
+
+
+@router.delete("/templates/{tid}/file")
+def template_file_remove(tid: int, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    from app.services import job_template_versions as jtv
+    return vac_svc.template_view(jtv.remove_file(db, get_or_404(db, JobTemplate, tid, "Template"), user))
+
+
+@router.get("/templates/{tid}/file")
+def template_file(tid: int, version: Optional[int] = Query(None, ge=1), db: Session = Depends(get_db),
+                  user: Employee = Depends(hr_or_manager)):
+    from app.services import filestore, job_template_versions as jtv
+    path, f = jtv.file_path(get_or_404(db, JobTemplate, tid, "Template"), version, db)
+    return filestore.send(path, media_type="application/pdf", filename=f.get("name") or "jd.pdf",
+                          headers={"Cache-Control": "no-store"})
+
+
+@router.post("/templates/{tid}/proposals", status_code=201)
+def propose_template_change(tid: int, body: ProposalIn, db: Session = Depends(get_db),
+                            user: Employee = Depends(hr_or_manager)):
+    from app.services import job_template_versions as jtv
+    return jtv.propose(db, get_or_404(db, JobTemplate, tid, "Template"), user, body.changes, body.note)
+
+
+@router.get("/template-proposals")
+def template_proposals(status: Optional[Literal["pending", "approved", "returned", "withdrawn"]] = None,
+                       template_id: Optional[int] = None, db: Session = Depends(get_db),
+                       user: Employee = Depends(hr_or_manager)):
+    from app.services import job_template_versions as jtv
+    return jtv.proposals(db, user, template_id, status)
+
+
+@router.post("/template-proposals/{pid}/approve")
+def approve_template_proposal(pid: int, body: DecideNoteIn, db: Session = Depends(get_db),
+                              user: Employee = Depends(require_admin)):
+    from app.models.recruit import JobTemplateProposal
+    from app.services import job_template_versions as jtv
+    return jtv.decide(db, get_or_404(db, JobTemplateProposal, pid, "Proposal"), user, True, body.note)
+
+
+@router.post("/template-proposals/{pid}/return")
+def return_template_proposal(pid: int, body: DecideNoteIn, db: Session = Depends(get_db),
+                             user: Employee = Depends(require_admin)):
+    from app.models.recruit import JobTemplateProposal
+    from app.services import job_template_versions as jtv
+    return jtv.decide(db, get_or_404(db, JobTemplateProposal, pid, "Proposal"), user, False, body.note)
+
+
+@router.post("/template-proposals/{pid}/withdraw")
+def withdraw_template_proposal(pid: int, db: Session = Depends(get_db), user: Employee = Depends(hr_or_manager)):
+    from app.models.recruit import JobTemplateProposal
+    from app.services import job_template_versions as jtv
+    return jtv.withdraw(db, get_or_404(db, JobTemplateProposal, pid, "Proposal"), user)
 
 
 @router.post("/templates/{tid}/archive")

@@ -1,0 +1,32 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}RETIREMENT BENEFITS STATEMENT{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }}{% endblock %}
+
+{% block content %}
+  <p>Dear <b>{{ employee.name }}</b>,</p>
+
+  <p>Thank you for your years with {{ company.name }}. You retire as <b>{{ employee.designation }}</b>
+     {% if retirement_age %}at the company's retirement age of {{ retirement_age }}{% endif %}; your last working day is
+     <b>{{ last_working_day }}</b>. This statement lists what you receive.</p>
+
+  <table class="info">
+    {% for i in items %}<tr><td class="k">{{ i.label }}</td><td>{{ currency_label }} {{ i.amount }}</td></tr>{% endfor %}
+    <tr><td class="k"><b>Net amount (full and final settlement)</b></td><td><b>{{ currency_label }} {{ total }}</b></td></tr>
+  </table>
+
+  <p>Your health cover runs until <b>{{ cover_end }}</b>.</p>
+
+  {% if india %}
+  <p><b>Provident fund and pension</b>{% if uan %} (UAN {{ uan }}{% if pf_number %}, PF number {{ pf_number }}{% endif %}){% endif %}:</p>
+  <ul>
+    <li>You may withdraw your provident fund, or keep it in your account, through the EPFO member portal with your UAN.</li>
+    <li>A pension under the Employees' Pension Scheme is claimed from the EPFO (Form 10D) once you are eligible.</li>
+    <li>Your gratuity is part of the full and final settlement above.</li>
+  </ul>
+  {% else %}
+  <p>Your end-of-service benefit is part of the full and final settlement above.</p>
+  {% endif %}
+
+  <p>Amounts are shown as positive payments and negative recoveries. Please speak to HR about any question.</p>
+{% endblock %}

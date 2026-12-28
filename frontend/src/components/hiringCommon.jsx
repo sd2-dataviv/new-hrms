@@ -34,6 +34,7 @@ export const CHANNELS = {
   careers: 'Careers page', google: 'Google', meera: 'Meera chat', whatsapp: 'WhatsApp', qr: 'QR poster', referral: 'Referral',
   agency: 'Agency', email: 'E-mail', walk_in: 'Walk-in', talent_pool: 'Talent Pool', naukri: 'Naukri', naukrigulf: 'Naukrigulf',
   indeed: 'Indeed', linkedin: 'LinkedIn', bayt: 'Bayt', apna: 'Apna', workindia: 'WorkIndia', other: 'Other',
+  internal: 'Internal (employee)',   // §77
 }
 export const SCREENING = {
   pending: ['Not screened', 'slate'], asking: ['Screening', 'blue'], passed: ['Passed', 'green'],

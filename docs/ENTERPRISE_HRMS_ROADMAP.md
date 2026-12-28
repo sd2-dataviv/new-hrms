@@ -10016,6 +10016,7 @@ text says it "will need approval"); candidates without a phone receive no messag
 2. P0 CCTV: discovery with the client first; HRMS side (alert/case queue, evidence custody, security-operator role) in parallel.
 3. Offboarding playbooks. 4. Recruitment manager/panel steps. 5. Onboarding hand-offs. 6. Platform hardening.
 7. Incentive plans and bank controls (with the Gulf WPS file). 8. Succession and workforce reports. 9. Learning nudges. 10. Supplies module.
+11. The smaller SOP items left after phases 1-10 (§77, planned and built 2026-12-26).
 
 ## 67. §66 phase 1 quick fixes: as built (2026-12-24)
 
@@ -10073,9 +10074,9 @@ Plan, decisions and checks: `docs/plans/2026-12-25-p3-offboarding-playbooks.md`;
 - **End Access Now:** any approved exit; login (alumni sign-in too), sessions and face off at once, the last day
   becomes today, and IT, Security and Finance each get a task; a second press changes nothing.
 - **Death:** nothing is sent to the person; the manager and HR get "death in service recorded"; next of kin from the
-  emergency contact (editable); a hidden announcement for HR to publish; the F&F is paid to the next of kin and an
-  open loan waits for HR to recover or waive it. **Absconding:** no relieving or experience letter; Documents Posted
-  records the date and address.
+  emergency contact (editable); a hidden announcement for HR to publish; the F&F names the next of kin as payee (an
+  F&F is paid outside payment batches; §77) and an open loan waits for HR to recover or waive it. **Absconding:** no
+  relieving or experience letter; Documents Posted records the date and address.
 - **Alerts (daily):** absent more than 3 working days in a row with no leave → HR and the manager, with the emergency
   contact; closes by itself when the person is present again. 90 days before the retirement age (60, per company,
   0 = none) → HR; Start opens the exit.
@@ -10424,3 +10425,58 @@ were merged in that order on `merge/phases-8-10`; the numbers reserved for each 
   now asks for the "Month" field exactly (its second test then needs last month's attendance). The other 8 failures
   need 5195's data (one site, one contractor, no UAE employee, company 3, an agency, minimum wages, last month's
   attendance, the Production and Quality departments), as on 2026-12-24.
+
+## 77. §66 phase 11: SOP leftovers after phases 1–10: as built (2026-12-26)
+
+Plan, decisions and checks: `docs/plans/2026-12-26-p11-sop-leftovers.md`; requirement
+`docs/requirements/sop-leftovers-p11.md`; ADRs 0015 (a person decides on knock-out answers) and 0016 (internal
+applicants). The smaller items of the gap analysis's "Status after phases 1–10", in one block (owner, 2026-12-26).
+Migration `1a9a4798ecac_sop_leftovers_p11` (after `752eb7d96f80`; tables `job_template_versions`,
+`job_template_proposals`, `privacy_requests`; columns on `exit_cases`, `probation_policies`, `employee_id_documents`,
+`job_templates`, `applicants`, `cameras`; the new exit steps on existing exit templates; the knock-out pin).
+- **Resignation letter:** the person adds a PDF or photo (8 MB, encrypted) while the resignation is requested or
+  acknowledged, HR at any time before it closes; a new one replaces the old one (deleted). HR and the person open it,
+  the manager does not; HR's views are audited.
+- **Four letters** on the exit (Exits → the exit → Letters): Termination Letter (termination, not confirmed; refused
+  while confidential), Notice to the Labour Office (redundancy; HR's draft, never published to the person),
+  Retirement Benefits Statement (from the F&F: lines, total, UAN and PF number, cover end), Leaving Tax Statement
+  (India: the tax year to the last day and the approved F&F lines; Form 16 follows from TRACES). The two pay letters
+  need the pay area.
+- **New default exit steps:** phone number transfer (IT), fixed-asset notice (Finance), counselling and support
+  information (HR, redundancy); the pension and insurer notice also for resignation, termination, redundancy and end
+  of contract (existing templates only where HR had not changed its kinds). §69's funeral request step stays.
+- **Welfare support:** an amount per company in Exit Settings (0 = off) becomes a "Funeral and welfare support" line
+  of a death's F&F, with the next of kin as payee. Like every F&F it is paid outside payment batches.
+- **Policies on the join link:** published policies that ask for an acknowledgement and fit the joiner (company, site,
+  department) are read and accepted on the join link (PDF through the link session); HR sees "2 of 3 accepted"; it
+  never blocks Ready to Join; on Day 1 each acceptance of the current version becomes the employee's acknowledgement
+  (device "join link"). Pre-boarding settings: Policies on the Join Link (on).
+- **Probation:** an early reminder N days before the decision (0 = off), once, to the manager or HR.
+- **Documents:** a review date (HR told 30 days before and on the day); per category "Restricted by Default" and
+  "Review Every N Months" (Check Documents → Category Settings).
+- **JD templates:** every change is a version (fields, JD PDF, who, when, note) with Restore; managers see templates
+  and Propose a Change (description, skills, questions, experience, education); HR approves (a new version) or
+  returns with a comment from the Inbox; a proposal HR overtook is refused; nobody decides their own.
+- **Internal applications (ADR 0016):** Jobs & Referrals → Apply (note, resume); one per job; not while on notice;
+  the recruiter is told, the manager only with the Hiring Setting "Tell an Internal Applicant's Manager" (off); HR
+  sees Internal Applicant with the current job and manager; My Applications with Withdraw.
+- **Knock-out (ADR 0015):** a failed knock-out goes to HR review on a new install; the migration keeps automatic
+  rejection where an install already hires.
+- **Two-step sign-in:** Sign-in Security → required for No One / HR Only / HR and Managers / Everyone (default HR
+  only); the same grace period; sign-in by code stays for everyone but HR (the code proves the phone; only password
+  sign-ins need the second step); controls and the evidence pack name who is covered.
+- **Photo views audited:** punch photos, unmatched faces, camera snapshots and visitor photos opened by anyone but
+  the owner (`punch_photo_viewed`, `unmatched_face_viewed`, `camera_snapshot_viewed`, `visitor_photo_viewed`), once
+  per viewer and photo in 10 minutes (per API worker).
+- **Face match threshold:** Face Attendance → Match Threshold (0.30–0.90, default 0.45) for camera punches, face
+  check-in and kiosks; a camera can have its own (Devices → camera). Read again within 10 s by each worker.
+- **Privacy requests:** My Privacy → My Requests (access, correction, deletion, objection, other); Privacy (HR) →
+  Requests: record one that came by e-mail, letter or in person, start, note, extend with a reason, done or refused
+  with the outcome (the employee is told), the My Data ZIP for an access request, anonymisation of a former employee
+  not on legal hold for a deletion request; due after 30 days (setting 1-90); reminders 5 days before and when
+  overdue; Inbox; closed requests kept 7 years.
+- **Follow-ups (2026-12-28):** the file viewer and My Exit's status chip in the 10 languages; HR adds or replaces a
+  resignation letter on the exit; the Templates tab counts the JD proposals waiting for this HR person; an "Internal
+  Applicant" chip on the pipeline.
+- Tests: `backend/tests/test_sop_leftovers_p11_exits.py`, `_onboarding.py`, `_hiring.py`, `_platform.py`,
+  `test_sop_leftovers_pg_p11.py` (PostgreSQL); e2e `frontend/e2e/sop_leftovers_p11.spec.js` (14 desktop, 1 phone).
