@@ -303,6 +303,7 @@ class EmployeeIdDocument(Base):
     superseded      = Column(Boolean, nullable=False, default=False)          # a newer one of the kind replaced it
     shared_with     = Column(JSON, nullable=True)                              # manager ids HR shared it with
     restricted      = Column(Boolean, nullable=False, default=False)          # Phase 5: only HR who see restricted ones
+    review_date     = Column(Date, nullable=True, index=True)                  # §77: HR re-checks it by this day
 
 
 class MinimumWage(Base):

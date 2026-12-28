@@ -312,3 +312,48 @@ Supplies. Then:
   deactivated, not deleted; the Desk and Setup screens are English only.
 - Browser spec: `frontend/e2e/supplies_76.spec.js` (opening count, phone request, Inbox approve, partial issue,
   budget, PO, receive, back-order, Arabic, axe).
+
+## §77 SOP Leftovers (branch `feat/sop-leftovers-p11`; roadmap §77)
+
+The smaller SOP items after phases 1-10. Run `bash scripts/tester_stack.sh status` first.
+- **Offboarding:**
+  - My Exit (10 languages, phone first): the resign form takes an optional Resignation Letter (PDF or photo, 8 MB). The
+    person can Add or Replace it while the resignation waits; the manager never sees it.
+  - Exits → the exit → Letters: Termination Letter (termination, not confirmed); Notice to the Labour Office
+    (redundancy). The notice is a draft for HR; the Documents page has no Publish for it, and the API answers 409
+    (expected).
+  - Retirement Benefits Statement: refused until the F&F is made, as expected. Leaving Tax Statement: India only.
+  - Exit Settings: Funeral and Welfare Support per company (0 = off) becomes a line of a death's F&F.
+  - New default steps on exit templates: phone number, fixed assets, counselling (redundancy).
+- **Onboarding and records:**
+  - The join link shows Company Policies to accept before Day 1. It never stops Send. HR sees "Policies: x of y
+    Accepted"; Pre-boarding Settings → Policies on the Join Link.
+  - Organisation → Probation: Early Reminder (days before the decision).
+  - ID documents: Review By; Check Documents → Category Settings (Restricted by Default, Review Every N Months).
+- **Hiring:**
+  - Templates: Version, Versions (Restore), JD (PDF only). Managers see Templates read-only with Propose a Change. HR
+    gets the proposal in the Inbox and can Approve, or Return with a comment.
+  - These refusals are expected:
+    - a template HR changed since the proposal: 409 "HR changed …";
+    - your own proposal: 409.
+  - Jobs & Referrals (10 languages): Apply and My Applications with Withdraw. These refusals are expected:
+    - while on notice: 409;
+    - a second application to the same job, also after a withdrawal: 409.
+  - Hiring Settings → Tell an Internal Applicant's Manager (off).
+  - Knock-out: a new install sends failed knock-outs to HR review. 5215 keeps automatic rejection if it already had
+    vacancies, as expected.
+- **Platform:**
+  - Sign-in Security → Two-Step Sign-in Required For: No One / HR Only / HR and Managers / Everyone. Non-HR can still
+    sign in by code (expected); put it back to HR Only after testing.
+  - Face Attendance → Match Threshold (0.30-0.90). Devices → a camera's own threshold (empty = the company setting).
+  - Opening a punch photo, an unmatched face, a camera snapshot or a visitor photo writes an audit row (once per viewer
+    and photo in 10 minutes).
+  - My Privacy → My Requests (English); Privacy (HR) → Requests: Start Work, Add a Note, Move the Due Day (with a
+    reason), Mark Done / Refuse (outcome needed), Download Their Data (access), Remove Their Personal Data
+    (deletion). A deletion request for a current employee, someone on legal hold, or someone already removed is
+    refused (expected).
+- **Follow-ups:** Exits → a resignation → Resignation Letter: Add Letter / Replace Letter (HR); Hiring → Templates
+  tab shows a count of proposals waiting for you; the pipeline card of an employee who applied says "Internal
+  Applicant"; View File opens a viewer in the person's language (My Exit in Arabic, for example).
+- Browser spec: `frontend/e2e/sop_leftovers_p11.spec.js` (it sets the two-step level, the face threshold, a welfare
+  amount and a category interval, and puts each back).

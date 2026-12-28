@@ -188,6 +188,7 @@ class PolicyIn(BaseModel):
     max_extension_days: int = Field(0, ge=0, le=365)
     notice_days: int = Field(0, ge=0, le=180)
     decision_lead_days: int = Field(7, ge=0, le=60)
+    early_reminder_days: int = Field(0, ge=0, le=60)          # §77: 0 = off
     leave_after_confirmation: bool = False
     loans_after_confirmation: bool = False
     is_active: bool = True

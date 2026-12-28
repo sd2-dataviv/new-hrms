@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle, BadgeCheck, Ban, Check, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, Eye, FileSignature, FileText, Loader2,
-  Megaphone, Send, Settings2, ShieldCheck, Undo2, X, XCircle,
+  AlertTriangle, BadgeCheck, Ban, Check, CheckCircle2, ChevronRight, ClipboardList, Clock, Copy, Download, ExternalLink, Eye, FileSignature, FileText, Loader2,
+  Megaphone, ScrollText, Send, Settings2, ShieldCheck, Undo2, X, XCircle,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -16,18 +16,18 @@ import SignaturePad from './SignaturePad'
 import { Modal, useIndianEntities } from './salaryCommon'
 import LetterSignatory from './LetterSignatory'
 import EmployeePick from './EmployeePick'
-import { ConfirmDialog } from './hiringCommon'
+import { ConfirmDialog, Switch } from './hiringCommon'
 import { RestrictedBadge, RestrictedNote } from './vaultCommon'
 import { dateText } from './taxCommon'
 import { plural } from '../services/plural'
 import { DOC_LABELS } from './docKinds'
 
 /* Phase 11 C: pre-boarding, HR's side (the joiner fills it in at /join/:token).
- *   <PreboardingCard c />        on /joiners/:id: readiness, the link, each part (check / send back),
- *                                files, the documents owed (Phase 5: due dates, waive), background check,
+ *   <PreboardingCard c />        on /joiners/:id: readiness (§77: and the policies accepted), the link, each part
+ *                                (check / send back), files, the documents owed (Phase 5: due dates, waive), background check,
  *                                the appointment letter (48: the signatory signs, then it goes out)
  *   <WelcomeNotice c />          on /joiners/:id once ready to join: the all-staff welcome notice (Phase 5, once)
- *   <PreboardingSettings />      on /joiners: which parts are asked, documents per region, minimum age
+ *   <PreboardingSettings />      on /joiners: which parts are asked, documents per region, minimum age, policies on the link
  *   copyText, messageText        shared with the offer card (pages/Joiners.jsx)
  * Bank and ID numbers come masked from the server; files come through the api client as blobs. */
 
@@ -365,6 +365,44 @@ function DocumentsOwed({ c, d, canWaive, onView, refresh }) {
       </ul>
       {waiving && <WaiveDialog c={c} row={waiving} onClose={() => setWaiving(null)} onDone={() => { setWaiving(null); refresh() }} />}
     </div>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── policies accepted on the link (§77) */
+
+// Beside the readiness: never holds up Ready to Join; nothing when no policy is asked
+function PoliciesAccepted({ c, policies }) {
+  const rows = policies || []
+  if (!rows.length) return null
+  const done = rows.filter((p) => p.acknowledged_at).length
+  const all = done === rows.length
+  return (
+    <details className={`group rounded-lg border px-3 ${all ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200'}`} data-testid="p11-pb-policies">
+      <summary className="cursor-pointer list-none flex items-center gap-2 min-h-11 text-sm font-medium text-slate-800" data-testid="p11-pb-policies-toggle">
+        <ScrollText size={15} className={`shrink-0 ${all ? 'text-emerald-700' : 'text-brand-600'}`} aria-hidden="true" />
+        <span className="min-w-0" data-testid="p11-pb-policies-count">Policies: {done} of {rows.length} Accepted</span>
+        <ChevronRight size={14} className="ms-auto shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-90 rtl:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="pb-3 space-y-2">
+        <p className="text-xs text-slate-500">
+          {first(c)} accepts these on the pre-boarding link before Day 1. They do not hold up Ready to Join; on Day 1 each acceptance becomes their acknowledgement.
+        </p>
+        <ul className="space-y-1.5 text-sm">
+          {rows.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid={`p11-pb-policy-${p.id}`}>
+              {p.acknowledged_at
+                ? <CheckCircle2 size={14} className="shrink-0 text-emerald-700" aria-hidden="true" />
+                : <Clock size={14} className="shrink-0 text-slate-500" aria-hidden="true" />}
+              <span className="min-w-0 font-medium text-slate-900 break-words">{p.name}</span>
+              <span className="text-xs text-slate-500">Version {p.version}</span>
+              <span className={`text-xs ${p.acknowledged_at ? 'text-emerald-700' : 'text-slate-600'}`}>
+                {p.acknowledged_at ? `Accepted ${fmtWhen(p.acknowledged_at)}` : 'Not accepted yet'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   )
 }
 
@@ -813,6 +851,7 @@ export function PreboardingCard({ c }) {
             </>
           )}
         </div>
+        <PoliciesAccepted c={c} policies={d.policies} />
 
         {!readOnly && (
           <div className="space-y-2">
@@ -971,6 +1010,7 @@ export function PreboardingSettings({ onClose }) {
       sections: { ...(q.data.sections || {}), consent: true },
       documents: { IN: [...(q.data.documents?.IN || [])], GULF: [...(q.data.documents?.GULF || [])] },
       min_age: String(q.data.min_age ?? 18),
+      policies: q.data.policies !== false,
     })
   }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({
@@ -999,7 +1039,7 @@ export function PreboardingSettings({ onClose }) {
     if (!Number.isInteger(age) || age < 14 || age > 21) { setAgeErr('A whole number from 14 to 21.'); document.getElementById('pb-set-min-age')?.focus(); return }
     setAgeErr('')
     setErr('')
-    save.mutate({ sections: { ...form.sections, consent: true }, documents: form.documents, min_age: age })
+    save.mutate({ sections: { ...form.sections, consent: true }, documents: form.documents, min_age: age, policies: !!form.policies })
   }
   return (
     <section className="card p-4 space-y-4" id="pb-settings" data-testid="pb-settings" aria-labelledby="pb-settings-title">
@@ -1044,6 +1084,12 @@ export function PreboardingSettings({ onClose }) {
             </fieldset>
           ))}
           {!form.sections.documents && <p className="text-xs text-slate-500">Documents are switched off, so no document is asked for.</p>}
+          <fieldset className="space-y-2 max-w-xl">
+            <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">Company Policies</legend>
+            <Switch id="pb-set-policies" label="Policies on the Join Link" checked={!!form.policies} testid="p11-pb-set-policies"
+              hint={'Joiners read and accept the published policies marked "Everyone must accept it" for their company, site or department, before Day 1. This never holds up Ready to Join.'}
+              onChange={(v) => setForm((f) => ({ ...f, policies: v }))} />
+          </fieldset>
           <div className="max-w-[12rem]">
             <label htmlFor="pb-set-min-age" className="label label-req">Minimum age</label>
             <input id="pb-set-min-age" type="number" inputMode="numeric" min={14} max={21} step={1} dir="ltr" className="input min-h-11 sm:min-h-0 text-start"

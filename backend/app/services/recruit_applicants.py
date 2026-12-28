@@ -126,6 +126,9 @@ def applicant_view(db: Session, a: Applicant, full: bool = True, hr: bool = True
            "current_employer": a.current_employer, "skills": a.skills or [], "source": a.source,
            "pool_consent": a.pool_consent, "parse_status": a.parse_status, "last_activity_at": iso(a.last_activity_at),
            "erased": a.erased_at is not None, "former_employee_id": a.former_employee_id, "tags": a.tags or []}
+    if hr and getattr(a, "internal_employee_id", None):            # §77: an employee who applied themselves
+        from app.services import internal_applications
+        out["internal"] = internal_applications.internal_view(db, a)
     if not full:
         return out
     apps = (db.query(Application, Vacancy).join(Vacancy, Vacancy.id == Application.vacancy_id)

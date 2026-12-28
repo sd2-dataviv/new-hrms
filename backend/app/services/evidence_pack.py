@@ -242,7 +242,8 @@ def policy(db: Session) -> bytes:
                      "hashing": "bcrypt"},
         "two_step": {"required_for_hr": pol["mfa_required_for_hr"], "grace_days": pol["mfa_grace_days"],
                      "hr_must_use_app": pol["hr_must_use_app"], "ways": ["authenticator app (TOTP)", "code by email/phone"],
-                     "remember_device_days": 30, "recovery_codes": 10},
+                     "remember_device_days": 30, "recovery_codes": 10,
+                     "required_for": pol["mfa_required_for"]},                    # §77: hr / hr_managers / everyone
         "lockout": {"attempts": pol["lockout_attempts"], "minutes": pol["lockout_minutes"]},
         "sessions": {"access_token_minutes": settings.ACCESS_TOKEN_EXPIRE_MINUTES,
                      "refresh_token_days": settings.REFRESH_TOKEN_EXPIRE_DAYS,

@@ -60,6 +60,43 @@ def save_config(db: Session, mode: str | None = None, threshold: float | None = 
     return get_config(db)
 
 
+# §77 (§66 phase 11): the face match a punch needs (selfie, kiosk, camera), one setting with a per-camera override
+MATCH_KEY, DEFAULT_MATCH, MATCH_RANGE = "face_match_threshold", 0.45, (0.30, 0.90)
+_match_cache: dict = {"at": 0.0, "value": None}
+
+
+def match_threshold(db: Session) -> float:
+    import time
+    now = time.monotonic()
+    if _match_cache["value"] is not None and now - _match_cache["at"] < 10:
+        return _match_cache["value"]
+    try:
+        v = float(_get(db, MATCH_KEY) or DEFAULT_MATCH)
+    except ValueError:
+        v = DEFAULT_MATCH
+    v = v if MATCH_RANGE[0] <= v <= MATCH_RANGE[1] else DEFAULT_MATCH
+    _match_cache.update(at=now, value=v)
+    return v
+
+
+def save_match_threshold(db: Session, value: float | None) -> float:
+    if value is not None:
+        row = db.get(AppSetting, MATCH_KEY)
+        if row is None:
+            db.add(AppSetting(key=MATCH_KEY, value=f"{value:.2f}"))
+        else:
+            row.value = f"{value:.2f}"
+        db.commit()
+        _match_cache.update(at=0.0, value=None)
+    return match_threshold(db)
+
+
+def match_for(db: Session, camera=None) -> float:
+    """A camera's own threshold, else the setting."""
+    own = getattr(camera, "min_score", None) if camera is not None else None
+    return float(own) if own is not None else match_threshold(db)
+
+
 def score_of(face: dict | None) -> float | None:
     """The model's liveness score for one face, or None when it didn't check."""
     live = (face or {}).get("liveness")

@@ -1,0 +1,33 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}TAX STATEMENT ON LEAVING{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }} · Financial year {{ fy }}{% endblock %}
+
+{% block content %}
+  <p>Dear <b>{{ employee.name }}</b>,</p>
+
+  <p>This statement shows your salary and the tax deducted from it with {{ company.name }} in the financial year
+     {{ fy }}, up to your last working day, <b>{{ last_working_day }}</b>.{% if st.employee.pan %} PAN: {{ st.employee.pan }}.{% endif %}</p>
+
+  <table class="info">
+    {% for m in st.months %}<tr><td class="k">{{ m.month }}</td><td>Gross {{ currency_label }} {{ m.gross|inr }} · TDS {{ currency_label }} {{ m.tds|inr }}</td></tr>{% endfor %}
+    <tr><td class="k"><b>Gross salary</b></td><td><b>{{ currency_label }} {{ st.gross|inr }}</b></td></tr>
+    <tr><td class="k">Standard deduction</td><td>{{ currency_label }} {{ st.standard_deduction|inr }}</td></tr>
+    <tr><td class="k">Other deductions</td><td>{{ currency_label }} {{ st.deductions_total|inr }}</td></tr>
+    <tr><td class="k">Taxable income</td><td>{{ currency_label }} {{ st.taxable|inr }}</td></tr>
+    <tr><td class="k">Tax on it ({{ st.regime }} regime)</td><td>{{ currency_label }} {{ st.tax|inr }}</td></tr>
+    <tr><td class="k"><b>Tax deducted (TDS)</b></td><td><b>{{ currency_label }} {{ st.tds|inr }}</b></td></tr>
+  </table>
+
+  {% if fnf %}
+  <p>Paid in your full and final settlement:</p>
+  <table class="info">
+    {% for i in fnf %}<tr><td class="k">{{ i.label }}</td><td>{{ currency_label }} {{ i.amount }}</td></tr>{% endfor %}
+  </table>
+  {% elif fnf_status %}
+  <p>Your full and final settlement is not approved yet; its amounts are added to this statement once it is.</p>
+  {% endif %}
+
+  <p>Your Form 16 from the income tax portal (TRACES) follows after the quarter's TDS return is filed. Give this
+     statement to your next employer for the tax on this year's salary.</p>
+{% endblock %}

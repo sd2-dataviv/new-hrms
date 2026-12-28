@@ -14,7 +14,7 @@ encrypted (services/secretbox.py).
 """
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -63,6 +63,7 @@ class Camera(Base):
     last_error_code = Column(String(20), nullable=True)     # roadmap 25: unreachable / auth_failed / ... from the model
     next_try_at     = Column(DateTime, nullable=True)       # UTC; when the model tries a camera that won't open again
     offline_since   = Column(DateTime, nullable=True)       # UTC; set while an outage is open
+    min_score       = Column(Float, nullable=True)          # §77: face match threshold here; null = the setting
     created_at      = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     server   = relationship("FaceServer")

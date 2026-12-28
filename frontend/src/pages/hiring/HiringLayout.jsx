@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { MessagesSquare, Megaphone, Gift, BarChart3 } from 'lucide-react'
 import NeedsHrBadge from './NeedsHrBadge'
 import ShortlistBadge from './ShortlistBadge'
+import ProposalsBadge from './ProposalsBadge'
 import { isFillPage } from '../../components/Layout'
 
 /* Roadmap 29: the Hiring area. Each tab is a nested route under /hiring (App.jsx).
@@ -19,7 +20,7 @@ export const TABS = [
   { to: 'reports', label: 'Reports', icon: BarChart3, roles: ['admin'], order: 70 },
   { to: 'interviews', label: 'Interviews', icon: CalendarClock, roles: ['admin', 'manager'], order: 30 },
   { to: 'drives', label: 'Walk-in Drives', icon: Ticket, roles: ['admin'], order: 40 },
-  { to: 'templates', label: 'Templates', icon: FileStack, roles: ['admin'], order: 80 },
+  { to: 'templates', label: 'Templates', icon: FileStack, roles: ['admin', 'manager'], order: 80, Badge: ProposalsBadge },
   { to: 'pool', label: 'Talent Pool', icon: UserSearch, roles: ['admin'], order: 85 },
   { to: 'settings', label: 'Settings', icon: Settings, roles: ['admin'], order: 100 },
 ]

@@ -170,6 +170,20 @@ def _supplies_job():
         db.close()
 
 
+def _privacy_requests_job():
+    """Daily: privacy requests due in 5 days or overdue, HR told once each (§77)."""
+    from app.core.database import SessionLocal
+    from app.services import privacy_requests
+
+    db = SessionLocal()
+    try:
+        n = privacy_requests.run_daily(db)
+        if n:
+            print(f"[SCHEDULER] Privacy requests: {n} reminder(s)")
+    finally:
+        db.close()
+
+
 def _devices_job():
     """Every minute: cameras and machines online / offline (Phase 7 A)."""
     from app.core.database import SessionLocal
@@ -897,6 +911,7 @@ def _add_jobs() -> None:
     _add(_payouts_job, "payouts_poll", trigger="interval", minutes=10, max_instances=1, coalesce=True)  # 26 A
     _add(_dues_job, "statutory_dues", trigger=CronTrigger(hour=7, minute=15, timezone="Asia/Kolkata"))  # 26 B
     _add(_supplies_job, "supplies_daily", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # §76
+    _add(_privacy_requests_job, "privacy_requests", trigger=CronTrigger(hour=7, minute=30, timezone="Asia/Kolkata"))  # §77
     _add(_journeys_job, "journeys", trigger="interval", minutes=60, max_instances=1, coalesce=True)    # Phase 11 A
     _add(_lms_job, "lms_sync", trigger="interval", minutes=15, max_instances=1, coalesce=True)         # §75
     # Phase 12: plans soon after a start. Timezone-aware: a naive now() is read in the scheduler's

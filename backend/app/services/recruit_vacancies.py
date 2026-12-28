@@ -249,7 +249,10 @@ def template_view(t: JobTemplate) -> dict:
     return {"id": t.id, "entity_id": t.entity_id, "name": t.name, "designation": t.designation,
             "description": t.description, "i18n": t.i18n, "questions": t.questions or [], "skills": t.skills or [],
             "rounds": t.rounds or [], "experience_min": t.experience_min, "education": t.education,
-            "grade_id": t.grade_id, "is_active": t.is_active, "updated_at": iso(t.updated_at)}
+            "grade_id": t.grade_id, "is_active": t.is_active, "updated_at": iso(t.updated_at),
+            "version": t.version or 1,                                               # §77
+            "file": ({"name": t.file.get("name"), "size": t.file.get("size")}
+                     if isinstance(t.file, dict) and t.file.get("stored") else None)}
 
 
 def _apply_criteria(obj, data: dict) -> None:
@@ -263,10 +266,14 @@ def _apply_criteria(obj, data: dict) -> None:
         obj.i18n = _i18n(data["i18n"], [])
 
 
-def template_save(db: Session, user: Employee, data: dict, t: JobTemplate | None = None) -> JobTemplate:
+def template_save(db: Session, user: Employee, data: dict, t: JobTemplate | None = None,
+                  note: str | None = None) -> JobTemplate:
+    from app.services import job_template_versions
     made = t is None
     if made:
         t = JobTemplate(questions=[], skills=[], rounds=[])
+    else:
+        job_template_versions.ensure_base(db, t)                # §77: the state before this save, once
     if "entity_id" in data and (made or data["entity_id"] != t.entity_id):
         if data["entity_id"] is None:
             if org_scope.current(db) is not None:
@@ -287,8 +294,9 @@ def template_save(db: Session, user: Employee, data: dict, t: JobTemplate | None
     if made:
         db.add(t)
     db.flush()
-    log_action(db, "job_template_saved", user.id, {"name": t.name, "new": made}, resource_type="job_template",
-               resource_id=t.id)
+    v = job_template_versions.record(db, t, user.id, note or ("Created" if made else None))   # §77
+    log_action(db, "job_template_saved", user.id, {"name": t.name, "new": made, "version": v.version if v else None},
+               resource_type="job_template", resource_id=t.id)
     db.commit()
     return t
 

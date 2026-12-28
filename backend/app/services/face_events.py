@@ -27,7 +27,7 @@ from app.services.attendance_punch import PunchExtra, punch_context, record_sigh
 
 MAX_SEEN_AGE = timedelta(hours=48)       # the model keeps unidentified faces for a day; older is not a punch
 CLOCK_DRIFT = timedelta(minutes=5)       # the model's clock may run a little ahead of this server's
-MIN_SCORE = 0.45                         # the bar the selfie and kiosk punches use
+MIN_SCORE = 0.45                         # the default bar; §77: liveness.match_for (setting, camera override)
 
 
 def _outside_server(db: Session, server, employee: Employee) -> bool:
@@ -76,9 +76,10 @@ def process(db: Session, server, d: dict, *, via: str = "webhook", seen_at: date
     via "webhook" or "link". Returns the webhook's answer (recorded / punch / reason ...)."""
     email = (d.get("email") or "").strip().lower()
     score = d.get("score")
-    if score is not None and score < MIN_SCORE:
-        return {"recorded": False, "reason": f"Match too low ({score:.2f}, needs {MIN_SCORE})", "email": email}
     camera = device_service.camera_for(db, server, d.get("camera_id"))
+    need = liveness.match_for(db, camera)
+    if score is not None and score < need:
+        return {"recorded": False, "reason": f"Match too low ({score:.2f}, needs {need:.2f})", "email": email}
     if camera is not None and camera.direction == "watch":
         return {"recorded": False, "reason": f"{camera.name} is a watch-only camera", "email": email}
 

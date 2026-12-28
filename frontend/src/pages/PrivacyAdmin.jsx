@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ShieldCheck, FileText, BarChart3, Timer, Lock, AlertTriangle, Plus, Loader2, Send, Archive, Trash2, Save, Pencil,
-  X, Unlock, Check, Eye,
+  X, Unlock, Check, Eye, ClipboardList, Play, StickyNote, CalendarClock, CircleCheck, Ban, Download, Eraser, Settings2,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -10,20 +11,24 @@ import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtDay, fmtWhen } from '../components/journeyCommon'
-import { splitErrors, FormError } from '../components/expenseCommon'
-import { checkField, focusFirstError, confirmDiscard, isoDaysFromToday } from '../services/validate'
+import { splitErrors, FormError, blobError } from '../components/expenseCommon'
+import { checkField, focusFirstError, confirmDiscard, isoDaysFromToday, todayISO } from '../services/validate'
+import { errorText } from '../services/errors'
+import { plural } from '../services/plural'
 import EmptyState from '../components/EmptyState'
 import EmployeePick from '../components/EmployeePick'
 import { dirOf } from '../i18n/langs'
-import { useConfirm } from '../components/hiringCommon'
+import { Field, useConfirm } from '../components/hiringCommon'
+import { Modal } from '../components/salaryCommon'
 import Tabs from '../components/Tabs'
 
 /* Phase 17 C: privacy for HR. The consent notice (drafts, publish, archive), who agreed (%), the retention
  * rules with "what goes in the next 30 days" and legal holds, and the breach log (DPDP Act 2023).
- * Full HR changes them; other HR (and the auditor) can look. */
+ * §77: the data-request register (Requests; ?tab=requests&id= opens one). Full HR changes them; other HR
+ * (and the auditor) can look. */
 
-const TABS = [['notices', 'Notices', FileText], ['report', 'Consent Report', BarChart3], ['retention', 'Retention', Timer],
-  ['holds', 'Legal Holds', Lock], ['breaches', 'Breach Log', AlertTriangle]]
+const TABS = [['notices', 'Notices', FileText], ['report', 'Consent Report', BarChart3], ['requests', 'Requests', ClipboardList],
+  ['retention', 'Retention', Timer], ['holds', 'Legal Holds', Lock], ['breaches', 'Breach Log', AlertTriangle]]
 const LANGS = [['en', 'English'], ['hi', 'Hindi'], ['ar', 'Arabic']]
 const STATUS_TONE = { draft: 'bg-slate-100 text-slate-700', published: 'bg-emerald-50 text-emerald-700', archived: 'bg-amber-50 text-amber-800',
   open: 'bg-red-50 text-red-700', closed: 'bg-slate-100 text-slate-700' }
@@ -582,19 +587,539 @@ function Breaches({ canEdit }) {
   )
 }
 
+/* ─────────────────────────────────────────────────────────────── §77: data requests */
+
+// [kind, label, what it asks]: the server's REQUEST_KINDS (models/privacy.py)
+const REQ_KINDS = [['access', 'Access', 'a copy of their data'], ['correction', 'Correction', 'fix data that is wrong'],
+  ['deletion', 'Deletion', 'remove their data'], ['objection', 'Objection', 'stop a use of their data'], ['other', 'Other', 'anything else about their data']]
+const REQ_KIND = Object.fromEntries(REQ_KINDS.map(([k, label]) => [k, label]))
+const REQ_STATUS = { open: ['New', 'bg-amber-50 text-amber-800'], in_progress: ['In Progress', 'bg-brand-50 text-brand-700'],
+  done: ['Done', 'bg-emerald-50 text-emerald-700'], refused: ['Refused', 'bg-slate-100 text-slate-700'] }
+const REQ_FILTERS = [['open', 'Open (New and In Progress)'], ['in_progress', 'In Progress'], ['done', 'Done'], ['refused', 'Refused'], ['', 'All']]
+const REQ_CHANNEL = { app: 'In the App', email: 'E-mail', letter: 'Letter', in_person: 'In Person' }
+const REQ_STEP = { received: 'Received', start: 'Started', note: 'Note', extend: 'Due Day Moved', done: 'Done', refuse: 'Refused',
+  anonymised: 'Personal Data Removed', exported: 'Data Exported' }
+const isOpenReq = (r) => r.status === 'open' || r.status === 'in_progress'
+const fetchRequests = (status) => api.get('/api/privacy/requests', { params: status ? { status } : {} }).then((r) => r.data)
+const isoDayAfter = (v) => {
+  const d = new Date(`${String(v).slice(0, 10)}T00:00:00`)
+  d.setDate(d.getDate() + 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function dueText(r) {
+  if (!isOpenReq(r)) return r.closed_at ? `Closed ${fmtDay(r.closed_at)}` : 'Closed'
+  if (r.overdue) return `Due ${fmtDay(r.due_on)}, ${plural(-r.days_left, 'day')} late`
+  return `Due ${fmtDay(r.due_on)} (${r.days_left === 0 ? 'today' : `${plural(r.days_left, 'day')} left`})`
+}
+
+function ReqChips({ r, testid }) {
+  const [label, tone] = REQ_STATUS[r.status] || [r.status, 'bg-slate-100 text-slate-700']
+  return (
+    <>
+      <span className={`chip ${tone}`} data-testid={`${testid}-status`}>{label}</span>
+      {r.overdue && <span className="chip bg-red-50 text-red-700" data-testid={`${testid}-overdue`}>Overdue</span>}
+    </>
+  )
+}
+
+// Each action's note (the server's checks in privacy_requests.act), button and toast
+const ACT = {
+  start: { button: 'Start Work', toast: 'Started' },
+  note: { label: 'Note', min: 2, max: 500, short: 'Write the note', button: 'Add Note', toast: 'Note added' },
+  extend: { label: 'Why It Needs Longer', min: 5, max: 300, short: 'Say why it needs longer', button: 'Move the Due Day', toast: 'Due day moved' },
+  done: { label: 'What Was Done', min: 5, max: 4000, short: 'Write the outcome: what was done', button: 'Mark Done', toast: 'Marked done' },
+  refuse: { label: 'Why It Is Refused', min: 5, max: 4000, short: 'Write why it is refused', button: 'Refuse', toast: 'Refused' },
+}
+
+function ActForm({ r, mode, onCancel, onDone }) {
+  const cfg = ACT[mode]
+  const [note, setNote] = useState('')
+  const [extendTo, setExtendTo] = useState('')
+  const [owner, setOwner] = useState('')
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const minDay = isoDayAfter(r.due_on)
+  const reassign = mode === 'start' && r.status !== 'open'          // in progress: only who handles it changes
+  const act = useMutation({
+    mutationFn: () => api.post(`/api/privacy/requests/${r.id}/act`, {
+      action: mode, note: mode === 'start' ? null : note.trim(),
+      ...(mode === 'extend' ? { extend_to: extendTo } : {}),
+      ...(mode === 'start' && owner ? { owner_id: Number(owner) } : {}),
+    }).then((x) => x.data),
+    onSuccess: (d) => { toast.success(reassign ? 'Saved' : cfg.toast); onDone(d) },
+    onError: (e) => {
+      const x = splitErrors(e, ['note', 'extend_to', 'owner_id'], 'Could not save it')
+      setErrors(x.fields)
+      setError(x.text)
+      focusFirstError()
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    setError('')
+    const errs = {}
+    if (mode === 'extend') {
+      const m = checkField(extendTo, { required: true, requiredText: 'Choose the new due day', minDate: minDay, minDateText: 'A day after the current due day' })
+      if (m) errs.extend_to = m
+    }
+    if (mode !== 'start') {
+      const m = checkField(note, { required: true, requiredText: cfg.short, min: cfg.min, max: cfg.max })
+      if (m) errs.note = m.startsWith('At least') ? cfg.short : m
+    }
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    act.mutate()
+  }
+  const told = (mode === 'done' || mode === 'refuse') && r.employee_id
+  return (
+    <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" noValidate onSubmit={submit} data-testid={`p11-pa-act-${mode}`}>
+      {mode === 'start' && (
+        <Field id="pa-act-owner" label="Who Handles It" hint="empty: you" error={errors.owner_id}>
+          <EmployeePick id="pa-act-owner" value={owner} onChange={(e) => { setOwner(e.target.value); setErrors({}) }} roles="admin" placeholder="Me"
+            autoFocus testid="p11-pa-act-owner" {...errProps('pa-act-owner', errors.owner_id)} />
+        </Field>
+      )}
+      {mode === 'extend' && (
+        <Field id="pa-act-extend" label="New Due Day" required error={errors.extend_to}>
+          <input id="pa-act-extend" type="date" className="input sm:w-48" min={minDay} value={extendTo} autoFocus
+            onChange={(e) => { setExtendTo(e.target.value); setErrors((x) => ({ ...x, extend_to: '' })) }}
+            data-testid="p11-pa-act-extend-to" {...errProps('pa-act-extend', errors.extend_to)} />
+        </Field>
+      )}
+      {mode !== 'start' && (
+        <Field id="pa-act-note" label={cfg.label} required error={errors.note}>
+          <textarea id="pa-act-note" rows={3} className="input" maxLength={cfg.max} value={note} dir="auto" autoFocus={mode !== 'extend'}
+            onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: '' })) }}
+            data-testid="p11-pa-act-note" {...errProps('pa-act-note', errors.note)} />
+        </Field>
+      )}
+      {told && <p className="text-xs text-slate-600">{r.requester_name} is told in the app, with the first 200 characters of this.</p>}
+      <FormError text={error} testid="p11-pa-act-error" />
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={act.isPending} data-testid={`p11-pa-act-${mode}-save`}
+          className={`min-h-11 sm:min-h-0 ${mode === 'refuse' ? 'btn bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500/30' : 'btn-primary'}`}>
+          {act.isPending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} {act.isPending ? 'Saving…' : reassign ? 'Save' : cfg.button}
+        </button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onCancel}><X size={14} aria-hidden="true" /> Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+const saveBlob = (res, fallback) => {
+  const name = String(res.headers?.['content-disposition'] || '').match(/filename="?([^";]+)"?/)?.[1] || fallback
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
+function Fact({ label, children }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="text-slate-900 [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  )
+}
+
+function RequestDialog({ id, canEdit, list, listReady, onClose }) {
+  const qc = useQueryClient()
+  const refresh = useRefresh()
+  const rid = Number(id)
+  const inList = (list || []).find((x) => x.id === rid)
+  const [fresh, setFresh] = useState(null)
+  // not in the list shown (another status): that one request (404: deleted or a wrong link)
+  const lookup = useQuery({ queryKey: ['privacy-requests', 'one', rid], enabled: listReady && !inList && !fresh, retry: false,
+    queryFn: () => api.get(`/api/privacy/requests/${rid}`, { __noRetry: true }).then((x) => x.data) })
+  const r = inList || fresh || lookup.data
+  const [mode, setMode] = useState(null)
+  const [error, setError] = useState('')
+  const [ask, dialog] = useConfirm()
+  const changed = (d) => {
+    qc.setQueriesData({ queryKey: ['privacy-requests'] }, (old) => (Array.isArray(old) ? old.map((x) => (x.id === d.id ? d : x)) : old))
+    setFresh(d)
+    setMode(null)
+    setError('')
+    refresh('privacy-requests', 'inbox', 'inbox-count')
+  }
+  const anonymise = useMutation({
+    mutationFn: () => api.post(`/api/privacy/requests/${rid}/anonymise`).then((x) => x.data),
+    onSuccess: (d) => { toast.success('Personal data removed; the request is done'); changed(d) },
+    onError: (e) => { const t = errorText(e, 'Could not remove the data'); setError(t); toast.error(t) },
+  })
+  const exportZip = useMutation({
+    // no automatic retry: each try builds the whole ZIP
+    mutationFn: () => api.get(`/api/privacy/requests/${rid}/export`, { responseType: 'blob', __noRetry: true }),
+    onSuccess: (res) => { saveBlob(res, `data-request-${rid}.zip`); toast.success('Their data is downloading'); setError(''); refresh('privacy-requests') },
+    onError: async (e) => { const t = await blobError(e, 'Could not prepare their data'); setError(t); toast.error(t) },
+  })
+  const open = r && isOpenReq(r)
+  const pick = (m) => { setMode(mode === m ? null : m); setError('') }
+  const btn = (m) => `btn-secondary min-h-11 sm:min-h-0 ${mode === m ? 'border-brand-400 bg-brand-50' : ''}`
+  return (
+    <>
+      <Modal title={r ? `${REQ_KIND[r.kind] || r.kind} Request #${r.id}` : 'Privacy Request'} size="2xl" onClose={onClose} testid="p11-pa-request-dialog"
+        subtitle={r ? `${r.requester_name} · received ${fmtDay(r.received_at)}` : undefined}>
+        {!r ? (
+          !listReady || lookup.isLoading ? <LoadingSpinner /> : lookup.isError && lookup.error?.response?.status !== 404
+            ? <LoadError error={lookup.error} onRetry={lookup.refetch} retrying={lookup.isFetching} compact fallback="Could not load the request" />
+            : <EmptyState compact icon={ClipboardList} title="Request Not Found" testid="p11-pa-request-missing"
+              text="The link may be wrong, or the request was deleted when its 7 years were up." />
+        ) : (
+          <div className="space-y-4" data-testid="p11-pa-request-detail">
+            <div className="flex flex-wrap items-center gap-2">
+              <ReqChips r={r} testid="p11-pa-detail" />
+              <span className="text-sm text-slate-700">{dueText(r)}</span>
+            </div>
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
+              <Fact label="Asked By">
+                <bdi>{r.requester_name}</bdi>
+                {r.requester_contact && <span className="block text-slate-600">{r.requester_contact}</span>}
+                {r.employee_id && <Link to={`/employees/${r.employee_id}`} className="block text-xs font-medium text-brand-700 hover:underline">Open Their Record</Link>}
+              </Fact>
+              <Fact label="Came By">{REQ_CHANNEL[r.channel] || r.channel}</Fact>
+              <Fact label="Due">
+                {fmtDay(r.due_on)}
+                {r.extended_to && r.extension_reason && <span className="block text-xs text-slate-600">Moved later: {r.extension_reason}</span>}
+              </Fact>
+              <Fact label="Handled By">{r.owner || 'Nobody yet'}</Fact>
+              {!open && <Fact label="Closed">{fmtDay(r.closed_at)}{r.closed_by ? ` by ${r.closed_by}` : ''}</Fact>}
+            </dl>
+            <div>
+              <h3 className="text-xs font-medium text-slate-500">What Is Asked</h3>
+              <p className="mt-1 text-sm text-slate-800 whitespace-pre-line break-words" dir="auto">{r.details}</p>
+            </div>
+            {r.outcome && (
+              <div className="rounded-lg bg-slate-50 p-3" data-testid="p11-pa-request-outcome">
+                <h3 className="text-xs font-medium text-slate-500">Outcome</h3>
+                <p className="mt-1 text-sm text-slate-800 whitespace-pre-line break-words" dir="auto">{r.outcome}</p>
+              </div>
+            )}
+            {canEdit ? (
+              <div className="space-y-2" data-testid="p11-pa-request-actions">
+                <div className="flex flex-wrap gap-2">
+                  {open && (
+                    <button type="button" className={btn('start')} aria-pressed={mode === 'start'} onClick={() => pick('start')} data-testid="p11-pa-request-start">
+                      <Play size={14} aria-hidden="true" /> {r.status === 'open' ? 'Start Work' : 'Change Who Handles It'}
+                    </button>
+                  )}
+                  <button type="button" className={btn('note')} aria-pressed={mode === 'note'} onClick={() => pick('note')} data-testid="p11-pa-request-note">
+                    <StickyNote size={14} aria-hidden="true" /> Add a Note
+                  </button>
+                  {open && (
+                    <>
+                      <button type="button" className={btn('extend')} aria-pressed={mode === 'extend'} onClick={() => pick('extend')} data-testid="p11-pa-request-extend">
+                        <CalendarClock size={14} aria-hidden="true" /> Move the Due Day
+                      </button>
+                      <button type="button" className={btn('done')} aria-pressed={mode === 'done'} onClick={() => pick('done')} data-testid="p11-pa-request-done">
+                        <CircleCheck size={14} aria-hidden="true" /> Mark Done
+                      </button>
+                      <button type="button" className={`${btn('refuse')} text-red-700`} aria-pressed={mode === 'refuse'} onClick={() => pick('refuse')} data-testid="p11-pa-request-refuse">
+                        <Ban size={14} aria-hidden="true" /> Refuse
+                      </button>
+                    </>
+                  )}
+                  {r.kind === 'access' && r.employee_id && (
+                    <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => exportZip.mutate()} disabled={exportZip.isPending}
+                      data-testid="p11-pa-request-export">
+                      {exportZip.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
+                      {exportZip.isPending ? 'Preparing…' : 'Download Their Data (ZIP)'}
+                    </button>
+                  )}
+                  {r.kind === 'deletion' && open && r.employee_id && (
+                    <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" disabled={anonymise.isPending} data-testid="p11-pa-request-anonymise"
+                      onClick={async () => {
+                        if (await ask({ title: 'Remove Their Personal Data?', confirmLabel: 'Remove', danger: true, testid: 'p11-pa-anonymise-confirm',
+                          text: `Remove ${r.requester_name}'s personal data? Pay and statutory records stay, as the law asks. This can't be undone, and the request is closed as done.` })) anonymise.mutate()
+                      }}>
+                      {anonymise.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Eraser size={14} aria-hidden="true" />} Remove Their Personal Data
+                    </button>
+                  )}
+                </div>
+                {r.kind === 'deletion' && open && !r.employee_id && (
+                  <p className="text-xs text-slate-600">Not about a person in the HRMS: remove their data where it is kept, then mark it done.</p>
+                )}
+                {mode && <ActForm key={mode} r={r} mode={mode} onCancel={() => setMode(null)} onDone={changed} />}
+              </div>
+            ) : <p className="text-sm text-slate-600">Full HR acts on requests; you can look.</p>}
+            <FormError text={error} testid="p11-pa-request-error" />
+            {r.history?.length > 0 && (
+              <section aria-labelledby="pa-rq-history">
+                <h3 id="pa-rq-history" className="text-xs font-medium text-slate-500">History</h3>
+                <ol className="mt-2 space-y-2 border-s border-slate-200 ps-3" data-testid="p11-pa-request-history">
+                  {r.history.map((h, i) => (
+                    <li key={`${h.at}-${i}`} className="text-sm">
+                      <p className="text-slate-900">
+                        <span className="font-medium">{REQ_STEP[h.action] || h.action}</span>
+                        <span className="text-xs text-slate-500"> · {fmtWhen(h.at)}{h.by ? ` · ${h.by}` : ''}</span>
+                      </p>
+                      {h.note && <p className="text-slate-700 whitespace-pre-line break-words" dir="auto">{h.note}</p>}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          </div>
+        )}
+      </Modal>
+      {dialog}
+    </>
+  )
+}
+
+function RecordRequest({ onClose, onDone }) {
+  const refresh = useRefresh()
+  const [form, setForm] = useState(() => ({ kind: '', who: 'employee', employee_id: '', requester_name: '', requester_contact: '',
+    channel: 'email', received_on: todayISO(), details: '' }))
+  const [first] = useState(form)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(first)
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((x) => ({ ...x, [k]: '' })) }
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { kind: form.kind, details: form.details.trim(), channel: form.channel, requester_contact: form.requester_contact.trim() || null }
+      if (form.who === 'employee') body.employee_id = Number(form.employee_id)
+      else body.requester_name = form.requester_name.trim()
+      if (form.received_on !== todayISO()) body.received_at = `${form.received_on}T00:00:00`     // today: the server's clock
+      return api.post('/api/privacy/requests', body).then((r) => r.data)
+    },
+    onSuccess: (r) => { toast.success(`Request recorded: due ${fmtDay(r.due_on)}`); refresh('privacy-requests', 'inbox', 'inbox-count'); onDone(r) },
+    onError: (e) => {
+      const r = splitErrors(e, ['kind', 'details', 'employee_id', 'requester_name', 'requester_contact', 'channel', 'received_at'], 'Could not record the request')
+      setErrors({ ...r.fields, received_on: r.fields.received_at })
+      setError(r.text)
+      focusFirstError()
+    },
+  })
+  // the server's checks (RequestIn, privacy_requests.record)
+  const submit = (e) => {
+    e.preventDefault()
+    setError('')
+    const errs = {}
+    if (!form.kind) errs.kind = 'Choose what is asked'
+    if (form.who === 'employee' && !form.employee_id) errs.employee_id = 'Choose the person'
+    const rules = {
+      requester_name: form.who === 'outside' ? { required: true, requiredText: 'Their name', max: 120 } : null,
+      requester_contact: { max: 150 },
+      received_on: { required: true, requiredText: 'The day it arrived', maxDate: todayISO(), maxDateText: 'Not a day in the future' },
+      details: { required: true, requiredText: 'What they ask for', min: 5, max: 4000 },
+    }
+    for (const [k, rule] of Object.entries(rules)) {
+      const m = rule && checkField(form[k], rule)
+      if (m) errs[k] = k === 'details' && m.startsWith('At least') ? 'Say what is asked (5 characters or more)' : m
+    }
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  return (
+    <Modal title="Record a Request" size="xl" onClose={close} testid="p11-pa-record"
+      subtitle="One that came by e-mail, letter or in person. Its due day counts from the day it arrived.">
+      <form className="space-y-3" noValidate onSubmit={submit}>
+        <Field id="pa-rq-kind" label="What Is Asked" required error={errors.kind}>
+          <select id="pa-rq-kind" className="input" value={form.kind} onChange={(e) => set('kind', e.target.value)}
+            data-testid="p11-pa-record-kind" {...errProps('pa-rq-kind', errors.kind)}>
+            <option value="">Choose…</option>
+            {REQ_KINDS.map(([k, label, what]) => <option key={k} value={k}>{label}: {what}</option>)}
+          </select>
+        </Field>
+        <fieldset>
+          <legend className="label">Who Asks</legend>
+          <div className="flex flex-wrap gap-x-4">
+            {[['employee', 'An employee or former employee'], ['outside', 'Someone else, e.g. a former candidate']].map(([k, label]) => (
+              <label key={k} className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
+                <input type="radio" name="pa-rq-who" checked={form.who === k} onChange={() => set('who', k)} className="h-4 w-4"
+                  data-testid={`p11-pa-record-who-${k}`} /> {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {form.who === 'employee' ? (
+          <Field id="pa-rq-person" label="Person" required error={errors.employee_id}>
+            <EmployeePick id="pa-rq-person" value={form.employee_id} onChange={(e) => set('employee_id', e.target.value)} includeInactive placeholder="Choose…"
+              optionLabel={(p) => `${p.name}${p.employee_code ? ` (${p.employee_code})` : ''}${p.is_active === false ? ' (left)' : ''}`}
+              testid="p11-pa-record-person" {...errProps('pa-rq-person', errors.employee_id)} />
+          </Field>
+        ) : (
+          <Field id="pa-rq-name" label="Their Name" required error={errors.requester_name}>
+            <input id="pa-rq-name" className="input" maxLength={120} value={form.requester_name} onChange={(e) => set('requester_name', e.target.value)}
+              data-testid="p11-pa-record-name" {...errProps('pa-rq-name', errors.requester_name)} />
+          </Field>
+        )}
+        <Field id="pa-rq-contact" label="Where to Answer" hint="optional: e-mail, phone or address" error={errors.requester_contact}>
+          <input id="pa-rq-contact" className="input" maxLength={150} value={form.requester_contact} onChange={(e) => set('requester_contact', e.target.value)}
+            data-testid="p11-pa-record-contact" {...errProps('pa-rq-contact', errors.requester_contact)} />
+        </Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field id="pa-rq-channel" label="Came By" error={errors.channel}>
+            <select id="pa-rq-channel" className="input" value={form.channel} onChange={(e) => set('channel', e.target.value)} data-testid="p11-pa-record-channel">
+              {['email', 'letter', 'in_person'].map((k) => <option key={k} value={k}>{REQ_CHANNEL[k]}</option>)}
+            </select>
+          </Field>
+          <Field id="pa-rq-received" label="Arrived On" required error={errors.received_on}>
+            <input id="pa-rq-received" type="date" className="input" max={todayISO()} value={form.received_on} onChange={(e) => set('received_on', e.target.value)}
+              data-testid="p11-pa-record-received" {...errProps('pa-rq-received', errors.received_on)} />
+          </Field>
+        </div>
+        <Field id="pa-rq-details" label="What They Ask For" required error={errors.details}>
+          <textarea id="pa-rq-details" rows={4} className="input" maxLength={4000} value={form.details} dir="auto" onChange={(e) => set('details', e.target.value)}
+            data-testid="p11-pa-record-details" {...errProps('pa-rq-details', errors.details)} />
+        </Field>
+        <FormError text={error} testid="p11-pa-record-error" />
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="p11-pa-record-save">
+            {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Record Request'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function RequestSettings({ canEdit }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['privacy-request-settings'], queryFn: () => api.get('/api/privacy/requests/settings').then((r) => r.data) })
+  const [days, setDays] = useState(null)
+  const [err, setErr] = useState('')
+  const save = useMutation({
+    mutationFn: () => api.put('/api/privacy/requests/settings', { days: Number(days) }).then((r) => r.data),
+    onSuccess: (d) => { qc.setQueryData(['privacy-request-settings'], d); setDays(null); setErr(''); toast.success(`New requests are due in ${plural(d.days, 'day')}`) },
+    onError: (e) => { const r = splitErrors(e, ['days'], 'Could not save the days'); setErr(r.fields.days || r.text); toast.error(r.toast); focusFirstError() },
+  })
+  if (q.isLoading) return null
+  if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} compact fallback="Could not load the days to answer" />
+  // the server's limit (RequestSettingsIn): 1 to 90 days
+  const submit = (e) => {
+    e.preventDefault()
+    const m = checkField(days, { required: true, requiredText: 'Give a whole number', number: true, integer: true, minNum: 1, maxNum: 90 })
+    const msg = m && (m.endsWith('or more') || m.endsWith('or less')) ? '1 to 90 days' : m
+    setErr(msg)
+    if (msg) { focusFirstError(); return }
+    save.mutate()
+  }
+  return (
+    <form className="card p-4 space-y-2" noValidate aria-labelledby="pa-rq-set-title" onSubmit={submit} data-testid="p11-pa-request-settings">
+      <h3 id="pa-rq-set-title" className="flex items-center gap-1.5 font-semibold text-slate-900"><Settings2 size={16} aria-hidden="true" /> Days to Answer</h3>
+      <p className="text-sm text-slate-600">Each new request is due this many days after it arrives (30 unless changed). Requests already received keep their due day.</p>
+      <div className="flex flex-wrap items-start gap-2">
+        <div>
+          <label htmlFor="pa-rq-days" className="label">Days</label>
+          <input id="pa-rq-days" type="number" inputMode="numeric" min="1" max="90" step="1" className="input w-28" value={days ?? q.data.days} disabled={!canEdit}
+            onChange={(e) => { setDays(e.target.value); setErr('') }} data-testid="p11-pa-request-days" {...errProps('pa-rq-days', err)} />
+          <FieldError id="pa-rq-days-error" text={err} />
+        </div>
+        {canEdit && (
+          <button type="submit" className="btn-secondary min-h-11 sm:mt-6 sm:min-h-0" disabled={save.isPending || days === null} data-testid="p11-pa-request-days-save">
+            {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Days'}
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+function Requests({ canEdit, id, onOpen }) {
+  const [status, setStatus] = useState('open')
+  const [sort, setSort] = useState('overdue')
+  const [recording, setRecording] = useState(false)
+  const q = useQuery({ queryKey: ['privacy-requests', status], queryFn: () => fetchRequests(status) })
+  const rows = [...(q.data || [])].sort((a, b) => (sort === 'overdue' ? Number(!!b.overdue) - Number(!!a.overdue) : 0)
+    || String(a.due_on).localeCompare(String(b.due_on)) || a.id - b.id)
+  return (
+    <div className="space-y-3" data-testid="p11-pa-requests">
+      <p className="text-sm text-slate-600">
+        People's requests about their data: to see it, correct it, delete it, or stop a use of it. Each has a due day; HR is reminded 5 days before it and once it is overdue.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-full sm:w-60">
+          <label htmlFor="pa-rq-status" className="label">Show</label>
+          <select id="pa-rq-status" className="input min-h-11 sm:min-h-0" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="p11-pa-request-filter">
+            {REQ_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </div>
+        <div className="w-full sm:w-44">
+          <label htmlFor="pa-rq-sort" className="label">Order</label>
+          <select id="pa-rq-sort" className="input min-h-11 sm:min-h-0" value={sort} onChange={(e) => setSort(e.target.value)} data-testid="p11-pa-request-sort">
+            <option value="overdue">Overdue First</option>
+            <option value="due">By Due Day</option>
+          </select>
+        </div>
+        {canEdit && (
+          <button type="button" className="btn-primary min-h-11 w-full sm:ms-auto sm:min-h-0 sm:w-auto" onClick={() => setRecording(true)} data-testid="p11-pa-request-new">
+            <Plus size={14} aria-hidden="true" /> Record a Request
+          </button>
+        )}
+      </div>
+      {q.isLoading ? <LoadingSpinner /> : q.isError ? (
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the requests" />
+      ) : (
+        <ul className="card divide-y divide-slate-100" data-testid="p11-pa-request-list">
+          {rows.length === 0 && (
+            <li>
+              <EmptyState compact icon={ClipboardList} testid="p11-pa-request-empty"
+                title={status === 'open' ? 'No Open Requests' : 'Nothing Here'}
+                text={status === 'open'
+                  ? `Requests people send from their Privacy page show here with their due day.${canEdit ? ' One that came by e-mail or letter: Record a Request.' : ''}`
+                  : 'No requests with this status.'} />
+            </li>
+          )}
+          {rows.map((r) => (
+            <li key={r.id}>
+              <button type="button" onClick={() => onOpen(r.id)} data-testid={`p11-pa-request-${r.id}`}
+                className="block min-h-11 w-full p-4 text-start hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500/40">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-900">{REQ_KIND[r.kind] || r.kind}</span>
+                  <ReqChips r={r} testid={`p11-pa-request-${r.id}`} />
+                  <span className="ms-auto text-xs text-slate-500" dir="ltr">#{r.id}</span>
+                </span>
+                <span className="mt-1 block text-sm text-slate-700 [overflow-wrap:anywhere]">
+                  <bdi>{r.requester_name}</bdi>{r.owner && <span className="text-slate-500"> · handled by {r.owner}</span>}
+                </span>
+                <span className="mt-0.5 block text-xs text-slate-500">{dueText(r)} · received {fmtDay(r.received_at)} · {REQ_CHANNEL[r.channel] || r.channel}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <RequestSettings canEdit={canEdit} />
+      {recording && <RecordRequest onClose={() => setRecording(false)} onDone={(r) => { setRecording(false); onOpen(r.id) }} />}
+      {id && <RequestDialog key={id} id={id} canEdit={canEdit} list={q.data} listReady={q.isSuccess} onClose={() => onOpen(null)} />}
+    </div>
+  )
+}
+
 export default function PrivacyAdmin() {
   const { can } = useAuth()
   const canEdit = typeof can === 'function' && can('hr.full')
-  const [tab, setTab] = useState('notices')
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'notices'
+  const setTab = (k) => setParams({ tab: k })
+  // §77: the Inbox and the reminders link to ?tab=requests&id=<request>
+  const openRequest = (rid) => setParams((p) => {
+    const n = new URLSearchParams(p)
+    n.set('tab', 'requests')
+    if (rid) n.set('id', String(rid)); else n.delete('id')
+    return n
+  })
   return (
     <div className="space-y-4 max-w-5xl" data-testid="privacy-admin-page">
       <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Privacy (HR)</h1>
       {!canEdit && <p className="text-sm text-slate-600" data-testid="pa-readonly">You can look at these; full HR changes them.</p>}
       <Tabs label="Privacy" idBase="pa" value={tab} onChange={setTab}
-        tabs={TABS.map(([k, label, Icon]) => ({ id: k, label, icon: Icon, testid: `pa-tab-${k}` }))} />
+        tabs={TABS.map(([k, label, Icon]) => ({ id: k, label, icon: Icon, testid: k === 'requests' ? 'p11-pa-tab-requests' : `pa-tab-${k}` }))} />
       <div role="tabpanel" id={`pa-panel-${tab}`} aria-labelledby={`pa-tab-${tab}`}>
         {tab === 'notices' && <Notices canEdit={canEdit} />}
         {tab === 'report' && <Report />}
+        {tab === 'requests' && <Requests canEdit={canEdit} id={params.get('id')} onOpen={openRequest} />}
         {tab === 'retention' && <Retention canEdit={canEdit} />}
         {tab === 'holds' && <Holds canEdit={canEdit} />}
         {tab === 'breaches' && <Breaches canEdit={canEdit} />}

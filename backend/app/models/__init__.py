@@ -217,3 +217,5 @@ from app.models.leaderboard import GoalUpdate, Leaderboard, LeaderboardSnapshot,
 from app.models.discipline import DisciplineCase, DisciplineEvent, DisciplinePenalty   # roadmap 43 B
 from app.models.cctv import (CctvAction, CctvAlert, CctvCamera, CctvCameraOutage, CctvEvent,  # roadmap 68
                              CctvEvidence, CctvEvidenceAccess, CctvRule, CctvSource, CctvStaff, CctvZone)
+from app.models.recruit import JobTemplateProposal, JobTemplateVersion           # §77 (§66 phase 11)
+from app.models.privacy import PrivacyRequest                                     # §77

@@ -143,6 +143,9 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(gate.inbox_items(db, user))
     from app.services import supplies                        # §76: requests, issues, orders, adjustments
     out.extend(supplies.inbox_items(db, user))
+    from app.services import job_template_versions, privacy_requests   # §77: JD proposals, privacy requests
+    out.extend(job_template_versions.inbox_items(db, user))
+    out.extend(privacy_requests.inbox_items(db, user))
     from app.services import learning                        # 34 J: courses due
     out.extend(learning.inbox_items(db, user))
     from app.services import access_review                   # 34 K: people to confirm
@@ -173,6 +176,8 @@ _KIND_AREA = {"leave": "leave", "overtime": "attendance", "correction": "attenda
               "payroll_check_returned": "employees", "incentive_run": "payroll",
               "incentive_line": "payroll", "incentive_returned": "payroll", "payroll_sent": "payroll"}
 _KIND_AREA["successor_proposed"] = "succession"                     # §74
+_KIND_AREA["jd_proposal"] = "hiring"                               # §77
+_KIND_AREA["privacy_request"] = "privacy"                         # §77
 
 
 def _for_custom_role(db: Session, user: Employee, items: list[dict]) -> list[dict]:

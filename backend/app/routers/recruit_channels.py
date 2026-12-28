@@ -254,6 +254,30 @@ def internal_jobs(db: Session = Depends(get_db), user: Employee = Depends(get_cu
     return referrals.internal_jobs(db)
 
 
+@router.post("/internal-jobs/{vacancy_id}/apply", status_code=201)
+async def apply_internal(vacancy_id: int, note: Optional[str] = Form(None, max_length=500),
+                         resume: Optional[UploadFile] = File(None), db: Session = Depends(get_db),
+                         user: Employee = Depends(get_current_user)):
+    """§77: an employee applies for an open internal job themselves."""
+    from app.services import internal_applications
+    file = None
+    if resume is not None and resume.filename:
+        file = (resume.filename, await resume.read(svc.MAX_RESUME + 1), resume.content_type)
+    return internal_applications.apply(db, user, vacancy_id, note, file)
+
+
+@router.get("/internal-applications/mine")
+def my_internal_applications(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import internal_applications
+    return internal_applications.mine(db, user)
+
+
+@router.post("/internal-applications/{application_id}/withdraw")
+def withdraw_internal(application_id: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import internal_applications
+    return internal_applications.withdraw(db, user, application_id)
+
+
 @router.post("/referrals")
 async def make_referral(vacancy_id: int = Form(...), name: str = Form(..., min_length=2, max_length=120),
                         phone: Optional[str] = Form(None, max_length=20), email: Optional[str] = Form(None, max_length=120),

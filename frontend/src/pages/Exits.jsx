@@ -11,19 +11,20 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
-import { errorText, fieldErrors } from '../services/errors'
+import { errorCode, errorText, fieldErrors } from '../services/errors'
 import { money } from '../services/money'
 import {
   FieldError, errProps, usePeople, personText, fmtDay, fmtWhen, todayIso, daysBetween, addDays, ProgressBar,
 } from '../components/journeyCommon'
 import {
   useExitMeta, ExitStatusBadge, ExitKindBadge, lastDayText, shortfallText, ExitTimeline, NOTICE_COUNTRIES, RATING_KEYS,
-  CONFIDENTIAL_KINDS, EXIT_LETTERS, meetingWhen,
+  CONFIDENTIAL_KINDS, EXIT_LETTERS, meetingWhen, resignationLetterUrl, OPEN_STATUSES, uploadResignationLetter, LetterPick,
 } from '../components/exitCommon'
 import { AssetStatusBadge, assetMoney } from '../components/assetCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { FileButton } from '../components/vaultCommon'
 import EmptyState from '../components/EmptyState'
-import { checkForm, confirmDiscard, focusFirstError, isoDaysFromToday } from '../services/validate'
+import { checkField, checkForm, confirmDiscard, focusFirstError, isoDaysFromToday } from '../services/validate'
 import RehireForm from '../components/RehireForm'      // roadmap 21
 import EmployeePick from '../components/EmployeePick'
 import { Modal } from '../components/salaryCommon'
@@ -38,6 +39,7 @@ import { useEntities } from './hiring/channelsCommon'
  *                withdraw, clearance (the exit journey), PPE to collect, F&F, letters, end access, the interview
  *   69: confidential exits (Release), End Access Now, next of kin, documents posted, the exit meeting,
  *       /exits?tab=alerts (absent with no word, retirement due)
+ *   §77: the signed resignation letter, four more letters, funeral and welfare support per company
  * The server checks every rule again; these screens help people get it right first time. */
 
 const STATUS_FILTERS = [
@@ -284,8 +286,11 @@ const ageProblem = (v, required) => {
   const n = Number(v)
   return Number.isInteger(n) && (n === 0 || (n >= 45 && n <= 80)) ? '' : AGE_TEXT
 }
+// §77: a company's funeral and welfare support on a death in service; empty or 0 = none (services/exits.py WELFARE_MAX)
+const WELFARE_MAX = 10_000_000
+const welfareProblem = (v) => (checkField(v, { number: true, minNum: 0, maxNum: WELFARE_MAX }) ? '0 (none) to 10,000,000' : '')
 const SETTINGS_SHOWN = (k) => ['alumni_days', 'abandon_days', 'retirement_age'].includes(k)
-  || ['notice_days.', 'retirement_ages.', 'cover_months.'].some((p) => k.startsWith(p))
+  || ['notice_days.', 'retirement_ages.', 'cover_months.', 'welfare_amounts.'].some((p) => k.startsWith(p))
 
 function ExitSettings({ onClose, kinds, labels }) {
   const qc = useQueryClient()
@@ -297,6 +302,7 @@ function ExitSettings({ onClose, kinds, labels }) {
   const [retire, setRetire] = useState('')
   const [ages, setAges] = useState({})
   const [cover, setCover] = useState({})
+  const [welfare, setWelfare] = useState({})
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const boxRef = useRef(null)
@@ -309,6 +315,7 @@ function ExitSettings({ onClose, kinds, labels }) {
     setRetire(String(q.data.retirement_age ?? ''))
     setAges(Object.fromEntries(Object.entries(q.data.retirement_ages || {}).map(([k, v]) => [k, String(v)])))
     setCover({})
+    setWelfare(Object.fromEntries(Object.entries(q.data.welfare_amounts || {}).map(([k, v]) => [k, String(v)])))
   }, [q.data])
   const coverOf = (k) => cover[k] ?? String(q.data?.cover_months?.[k] ?? 0)
   const companies = ents.data || []
@@ -341,6 +348,7 @@ function ExitSettings({ onClose, kinds, labels }) {
     const age = ageProblem(retire, true)
     if (age) errs.retirement_age = age
     if (perCompany) for (const c of companies) { const m = ageProblem(ages[c.id], false); if (m) errs[`retirement_ages.${c.id}`] = m }
+    for (const c of companies) { const m = welfareProblem(welfare[c.id]); if (m) errs[`welfare_amounts.${c.id}`] = m }
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
@@ -351,6 +359,7 @@ function ExitSettings({ onClose, kinds, labels }) {
       cover_months: Object.fromEntries(kinds.map((k) => [k, Number(coverOf(k))])),
       // only when the companies loaded: never wipe what is saved
       ...(perCompany ? { retirement_ages: Object.fromEntries(companies.map((c) => [String(c.id), blank(ages[c.id]) ? null : Number(ages[c.id])])) } : {}),
+      ...(companies.length ? { welfare_amounts: Object.fromEntries(companies.map((c) => [String(c.id), blank(welfare[c.id]) ? null : Number(welfare[c.id])])) } : {}),
     })
   }
   return (
@@ -436,6 +445,30 @@ function ExitSettings({ onClose, kinds, labels }) {
               </fieldset>
             )}
           </fieldset>
+          {companies.length > 0 && (
+            <fieldset className="rounded-lg border border-slate-200 p-3" data-testid="p11-ex-welfare">
+              <legend className="px-1 text-xs font-medium text-slate-600">Funeral and Welfare Support by Company</legend>
+              <p className="text-xs text-slate-500 mb-2">A death exit's F&F then gets this amount as an extra line, with the next of kin as payee. Empty or 0: none.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {companies.map((c) => {
+                  const k = `welfare_amounts.${c.id}`
+                  const id = `p11-ex-welfare-${c.id}`
+                  const cur = c.currency || 'INR'
+                  const v = welfare[c.id] ?? ''
+                  return (
+                    <div key={c.id} className="min-w-0">
+                      <label htmlFor={id} className="label [overflow-wrap:anywhere]">{c.name} ({cur})</label>
+                      <input id={id} type="number" inputMode="decimal" min={0} max={WELFARE_MAX} step="any" className="input min-h-11 sm:min-h-0" dir="ltr"
+                        placeholder="0" value={v} disabled={save.isPending} data-testid={id}
+                        onChange={(e) => { const val = e.target.value; setWelfare((w) => ({ ...w, [c.id]: val })); clear(k) }} {...errProps(id, errors[k])} />
+                      <FieldError id={`${id}-error`} text={errors[k]} />
+                      {Number(v) > 0 && !errors[k] && <p className="text-xs text-slate-500 mt-1 tabular-nums" dir="ltr" data-testid={`${id}-shown`}>{money(Number(v), cur)}</p>}
+                    </div>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
           <fieldset data-testid="ex-settings-cover">
             <legend className="text-xs font-medium text-slate-600 mb-1">Health Cover After Exit (Months)</legend>
             <p className="text-xs text-slate-400 mb-2">Health plans run on this many months after the last day; the company carries the premium. 0 = they end on the last day.</p>
@@ -1781,18 +1814,49 @@ function Settlement({ x }) {
   )
 }
 
+// §77 (services/exit_extras.py make_letter): made one at a time; kinds: the exits it is for (none: any)
+const MORE_LETTERS = [
+  { kind: 'termination', label: 'Termination Letter', kinds: ['termination', 'not_confirmed'], done: 'Termination letter made and published' },
+  { kind: 'labour_notice', label: 'Notice to the Labour Office', kinds: ['redundancy'], whileHidden: true,
+    note: 'Saved as a draft under their documents, for you to download and file with the labour office. It stays hidden from them.',
+    done: 'Notice to the labour office saved as a draft' },
+  { kind: 'retirement', label: 'Retirement Benefits Statement', kinds: ['retirement'], pay: true, fnf: true, done: 'Retirement benefits statement made and published' },
+  { kind: 'leaving_tax', label: 'Leaving Tax Statement', pay: true, india: true, done: 'Leaving tax statement made and published' },
+]
+
+// The ones this exit can have; hidden: waits for Release (the card says so); blocked: why else it waits
+function moreLetters(x, payHR) {
+  const india = x.india ?? x.clearance?.currency === 'INR'   // exits.view tells HR; the currency for an older server
+  return MORE_LETTERS.filter((m) => (!m.kinds || m.kinds.includes(x.kind)) && (!m.india || india)).map((m) => ({
+    ...m,
+    hidden: !!x.hidden && !m.whileHidden,
+    blocked: m.pay && !payHR ? 'Made by HR with pay access.'
+      : m.fnf && !x.settlement_id ? 'Make the F&F first: the statement lists its amounts.' : '',
+    note: m.note || (m.kind === 'leaving_tax' && x.settlement_summary?.status !== 'approved'
+      ? 'Best made once the F&F is approved: it then lists the F&F amounts.' : ''),
+  }))
+}
+
 function Letters({ x }) {
   const apply = useApply(x.id)
+  const { can, meChecked } = useAuth()
   const [error, setError] = useState('')
   const make = useMutation({
     mutationFn: () => api.post(`/api/exits/${x.id}/letters`).then((r) => r.data),
     onSuccess: (data) => { apply(data); setError(''); toast.success('Relieving and experience letters made and published') },
     onError: (e) => { const text = errorText(e, 'Could not make the letters'); setError(text); toast.error(text) },
   })
+  const extra = useMutation({
+    mutationFn: (kind) => api.post(`/api/exits/${x.id}/letters/${kind}`).then((r) => r.data),
+    onSuccess: (data, kind) => { apply(data); setError(''); toast.success(MORE_LETTERS.find((m) => m.kind === kind)?.done || 'Letter made') },
+    onError: (e) => { const text = errorText(e, 'Could not make the letter'); setError(text); toast.error(text) },
+  })
   const ready = ['approved', 'completed'].includes(x.status)
   const l = x.letters || {}
   const made = !!(l.relieving || l.experience)
   const refused = x.kind === 'death' || x.kind === 'absconding'           // 69: absconding too
+  // pay access (the server's "pay" area) is known once /me answered; until then the server decides
+  const more = ready && x.last_day ? moreLetters(x, !meChecked || can('payroll.read.all')) : []
   // relieving and experience together once made; the acknowledgement (resignation) and final letter (F&F) when there
   const rows = EXIT_LETTERS.filter(([k]) => (['relieving', 'experience'].includes(k) ? made : !!l[k]))
   const docs = rows.length > 0 && (
@@ -1807,11 +1871,11 @@ function Letters({ x }) {
         <>
           {rows.length > 0 && (
             <ul className="space-y-1 text-sm">
-              {rows.map(([k, , label]) => (
+              {rows.map(([k, , label, draft]) => (
                 <li key={k} className="flex flex-wrap items-center gap-x-1.5" data-testid={`ex-letter-${k}`}>
                   {l[k] ? <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" /> : <X size={15} className="text-slate-400" aria-hidden="true" />}
                   <span className="text-slate-800">{label}</span>
-                  <span className="text-xs text-slate-500">{l[k] ? `made (#${l[k]}), published` : 'not made'}</span>
+                  <span className="text-xs text-slate-500">{l[k] ? `made (#${l[k]}), ${draft ? 'a draft for you to file' : 'published'}` : 'not made'}</span>
                 </li>
               ))}
             </ul>
@@ -1826,7 +1890,7 @@ function Letters({ x }) {
               {!made && <p className="text-xs text-slate-500">Made from their templates with the last day, and published to their documents (they can download them as alumni too).</p>}
               {x.hidden && <p id="ex-letters-hidden" className="text-xs text-amber-800" data-testid="ex-letters-hidden">Release the exit first: the letters go straight to their documents.</p>}
               <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-                <button type="button" className={`${made ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} disabled={make.isPending || !!x.hidden}
+                <button type="button" className={`${made ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} disabled={make.isPending || extra.isPending || !!x.hidden}
                   aria-describedby={x.hidden ? 'ex-letters-hidden' : undefined} onClick={() => make.mutate()} data-testid="ex-letters-make">
                   {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
                   {make.isPending ? 'Making…' : made ? 'Make Them Again' : 'Make Relieving and Experience Letters'}
@@ -1835,6 +1899,28 @@ function Letters({ x }) {
               </div>
               {made && <p className="text-xs text-slate-400">Making them again archives the old ones.</p>}
             </>
+          )}
+          {more.length > 0 && (
+            <div className="space-y-3 border-t border-slate-100 pt-3" data-testid="p11-ex-more-letters">
+              {more.map((m) => {
+                const hint = m.blocked || m.note
+                const hintId = `p11-ex-more-${m.kind}-hint`
+                const busy = extra.isPending && extra.variables === m.kind
+                return (
+                  <div key={m.kind} className="space-y-1">
+                    <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center"
+                      disabled={extra.isPending || make.isPending || m.hidden || !!m.blocked}
+                      aria-describedby={[m.hidden && 'ex-letters-hidden', hint && hintId].filter(Boolean).join(' ') || undefined}
+                      onClick={() => { setError(''); extra.mutate(m.kind) }} data-testid={`p11-ex-letter-make-${m.kind}`}>
+                      {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
+                      {busy ? 'Making…' : `Make ${m.label}${l[m.kind] ? ' Again' : ''}`}
+                    </button>
+                    {hint && <p id={hintId} className={`text-xs ${m.blocked ? 'text-amber-800' : 'text-slate-500'}`} data-testid={`p11-ex-more-${m.kind}-hint`}>{hint}</p>}
+                  </div>
+                )
+              })}
+              {more.some((m) => l[m.kind]) && <p className="text-xs text-slate-500">Making one again archives the old one.</p>}
+            </div>
           )}
           {l.notice_post && (
             <div className="rounded-lg bg-slate-50 px-3 py-2 space-y-1" data-testid="exit-notice">
@@ -1907,6 +1993,64 @@ function Dates({ x }) {
   )
 }
 
+/* §77: the signed resignation letter; HR adds one given on paper, or replaces it, until the exit closes (the server's rule) */
+function ResignLetter({ x, isHR }) {
+  const apply = useApply(x.id)
+  const [error, setError] = useState('')
+  const [asking, setAsking] = useState(null)
+  const f = x.resignation_file
+  const canAdd = isHR && x.kind === 'resignation' && OPEN_STATUSES.includes(x.status)
+  const upload = useMutation({
+    mutationFn: ({ file }) => uploadResignationLetter(x.id, file),
+    onSuccess: (data, v) => { apply(data); setAsking(null); setError(''); toast.success(v.replacing ? 'Resignation letter replaced' : 'Resignation letter added') },
+    onError: (e) => {
+      const text = errorText(e, 'Could not upload the letter')
+      setAsking(null)
+      setError(text)
+      toast.error(text)
+      if (errorCode(e) === 'exit_closed') apply()
+    },
+  })
+  if (!f && !canAdd) return null
+  const pick = (file, bad) => {
+    setError(bad)
+    if (bad) return
+    if (f) setAsking(file)                                  // the letter on file is deleted: ask first
+    else upload.mutate({ file, replacing: false })
+  }
+  return (
+    <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm space-y-2" data-testid="p11-ex-resign-letter">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-slate-500">Resignation Letter</p>
+          {f ? (<>
+            <p className="text-slate-800 [overflow-wrap:anywhere]" data-testid="p11-ex-resign-letter-name">{f.name}</p>
+            {f.at && <p className="text-xs text-slate-500">Added {fmtWhen(f.at)}</p>}
+          </>) : (
+            <p className="text-slate-700" data-testid="p11-ex-resign-letter-none">No signed letter yet. If they gave you one on paper, add a photo or a scan of it.</p>
+          )}
+        </div>
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-end gap-2">
+          {f && <FileButton url={resignationLetterUrl(x.id)} name={f.name} title="Resignation Letter" testid="p11-ex-resign-letter-view" />}
+          {canAdd && (
+            <LetterPick id="p11-ex-resign-letter-add" hint="p11-ex-resign-letter-hint" busy={upload.isPending} error={error} onPick={pick}
+              label={upload.isPending ? 'Uploading…' : f ? 'Replace Letter' : 'Add Letter'} />
+          )}
+        </div>
+      </div>
+      {canAdd && <p id="p11-ex-resign-letter-hint" className="text-xs text-slate-500">A PDF or a photo, up to 8 MB. Their manager does not see it.</p>}
+      <FieldError id="p11-ex-resign-letter-add-error" text={error} />
+      {asking && f && (
+        <ConfirmDialog title="Replace the Resignation Letter?" confirmLabel="Replace Letter" danger busy={upload.isPending}
+          onConfirm={() => upload.mutate({ file: asking, replacing: true })} onClose={() => { if (!upload.isPending) setAsking(null) }}
+          testid="p11-ex-resign-replace-confirm">
+          <p><bdi className="font-medium">{f.name}</bdi> is deleted, and <bdi className="font-medium">{asking.name}</bdi> is kept as their resignation letter.</p>
+        </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
 export function ExitDetail() {
   const { id } = useParams()
   const { user } = useAuth()
@@ -1962,6 +2106,7 @@ export function ExitDetail() {
                 {x.reason && <p className="text-slate-800 whitespace-pre-line break-words">{x.reason}</p>}
               </div>
             )}
+            <ResignLetter x={x} isHR={isHR} />
             {(x.manager_note || x.manager_last_day) && (
               <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="ex-manager-note">
                 <p className="text-xs text-slate-500">{x.manager?.name || 'The manager'}</p>

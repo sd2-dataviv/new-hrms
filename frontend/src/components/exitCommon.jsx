@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Camera, Loader2, Upload } from 'lucide-react'
 import api from '../services/api'
 import { money } from '../services/money'
+import { useI18n } from '../i18n'
 import { fmtDay } from './journeyCommon'
+import { fileProblem } from './vaultCommon'
 
 /* Phase 13: what the exit screens share (HR / managers: pages/Exits.jsx; the person leaving:
  * pages/MyExit.jsx; a former employee: pages/Alumni.jsx). The server's labels
@@ -25,11 +28,16 @@ export const RATING_KEYS = ['manager', 'pay', 'growth', 'workload', 'culture']
 export const OPEN_STATUSES = ['requested', 'acknowledged', 'approved']
 export const NOTICE_COUNTRIES = [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain']]
 export const CONFIDENTIAL_KINDS = ['termination', 'not_confirmed', 'redundancy']     // 69: HR only until released
-// 69: the letters an exit publishes: [key in exit.letters, document type, HR's label]
+// 69: the letters an exit publishes: [key in exit.letters, document type, HR's label, §77: HR's draft, never theirs]
 export const EXIT_LETTERS = [
   ['relieving', 'relieving_letter', 'Relieving letter'], ['experience', 'experience_letter', 'Experience letter'],
   ['acknowledgement', 'exit_acknowledgement_letter', 'Acknowledgement of resignation'],
   ['final', 'final_settlement_letter', 'Full and final settlement letter'],
+  // §77: made one at a time by HR (services/exit_extras.py LETTER_KINDS)
+  ['termination', 'termination_letter', 'Termination letter'],
+  ['labour_notice', 'labour_office_notice', 'Notice to the labour office', true],
+  ['retirement', 'retirement_statement', 'Retirement benefits statement'],
+  ['leaving_tax', 'leaving_tax_statement', 'Leaving tax statement'],
 ]
 
 // 69: the exit meeting is in the person's site time (no zone), shown as written
@@ -74,11 +82,12 @@ export const EXIT_STATUS = {
 export const exitStatusLabel = (s) => EXIT_STATUS[s]?.[0] || String(s || '').replace(/_/g, ' ')
 
 export function ExitStatusBadge({ status, exit, testid }) {
-  let [label, tone] = EXIT_STATUS[status] || [status, 'bg-slate-100 text-slate-600']
+  const { t } = useI18n()
+  const [label, tone] = EXIT_STATUS[status] || [status, 'bg-slate-100 text-slate-600']
   // a death is recorded, not "on notice"; a confidential exit has not put them on notice yet
-  if (status === 'approved' && exit?.kind === 'death') label = 'Recorded'
-  else if (status === 'approved' && exit?.hidden) label = 'Approved'
-  return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${tone}`} data-testid={testid}>{label}</span>
+  const key = status === 'approved' && exit?.kind === 'death' ? 'recorded'
+    : status === 'approved' && exit?.hidden ? 'approved_plain' : EXIT_STATUS[status] ? status : null
+  return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${tone}`} data-testid={testid}>{key ? t(`myexit.st.${key}`) : label}</span>
 }
 
 export function ExitKindBadge({ kind, labels, testid }) {
@@ -96,6 +105,40 @@ export function lastDayText(x) {
   if (x?.last_day) return `Last day ${fmtDay(x.last_day)}`
   if (x?.requested_last_day) return `Wants ${fmtDay(x.requested_last_day)}`
   return 'No last day yet'
+}
+
+// §77: the signed resignation letter (POST multipart "file"; the server answers with the exit's view)
+export function uploadResignationLetter(exitId, file) {
+  const fd = new FormData()
+  fd.append('file', file, file.name || 'letter')
+  return api.post(`/api/exits/${exitId}/resignation-letter`, fd).then((r) => r.data)
+}
+export const resignationLetterUrl = (exitId) => `/api/exits/${exitId}/resignation-letter`
+
+// §77: the signed letter, a photo (the camera on a phone) or a PDF; the parent lays it out and shows `${id}-error`
+export function LetterPick({ id, hint, label, busy, error, onPick }) {
+  const { t } = useI18n()
+  const pick = (e) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''                                     // the same file can be picked again
+    if (f) onPick(f, fileProblem(f, t))
+  }
+  const off = busy ? 'opacity-60 pointer-events-none' : ''
+  const described = [error && `${id}-error`, hint].filter(Boolean).join(' ') || undefined
+  return (
+    <>
+      <input id={`${id}-camera`} type="file" accept="image/*" capture="environment" className="sr-only peer/cam sm:hidden" onChange={pick} disabled={busy}
+        data-testid={`${id}-camera`} aria-describedby={hint} />
+      <label htmlFor={`${id}-camera`} className={`btn-secondary sm:hidden min-h-11 justify-center cursor-pointer peer-focus-visible/cam:ring-2 peer-focus-visible/cam:ring-brand-500 ${off}`}>
+        <Camera size={15} aria-hidden="true" /> {t('doc.f.take_photo')}
+      </label>
+      <input id={id} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="sr-only peer/file" onChange={pick} disabled={busy}
+        data-testid={id} aria-invalid={error ? true : undefined} aria-describedby={described} />
+      <label htmlFor={id} className={`btn-secondary min-h-11 sm:min-h-0 justify-center cursor-pointer peer-focus-visible/file:ring-2 peer-focus-visible/file:ring-brand-500 ${off}`}>
+        {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} {label}
+      </label>
+    </>
+  )
 }
 
 export const shortfallText = (x) => {

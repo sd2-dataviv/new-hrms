@@ -103,6 +103,7 @@ def _file(db: Session, row: JoinerDocument, r: SignRequest, emp: Employee) -> No
     doc = EmployeeIdDocument(employee_id=emp.id, kind="other", notes=f"Signed form: {r.title}"[:300],
                              status="verified", source="onboarding", file_stored=f["stored"], file_name=f["name"],
                              file_type=f["type"], file_size=f["size"], restricted=row.restricted)
+    vault.apply_category_defaults(db, doc)                     # §77
     db.add(doc)
     db.flush()
     row.vault_document_id = doc.id

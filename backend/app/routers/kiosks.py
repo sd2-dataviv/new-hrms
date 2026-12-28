@@ -212,7 +212,8 @@ def _recognise(db: Session, frame) -> tuple[list, list]:
         faces = face_model.recognize(db, frame).get("faces", [])
     except face_model.FaceModelError as err:
         raise HTTPException(err.status_code, err.detail)
-    return faces, kiosk_service.recognised_employees(db, faces, MIN_SCORE)
+    from app.services import liveness
+    return faces, kiosk_service.recognised_employees(db, faces, liveness.match_threshold(db))   # §77: the setting
 
 
 def _last_kiosk_punch(db: Session, kiosk: KioskDevice, employee: Employee) -> AttendancePunch | None:

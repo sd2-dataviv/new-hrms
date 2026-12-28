@@ -35,6 +35,7 @@ export default {
     'inbox.k.incident': 'Incident', 'inbox.k.webhook_failing': 'Webhook', 'inbox.k.access_review': 'Access Review', 'inbox.k.advert': 'Advert', 'inbox.k.shortlist': 'Shortlist',
     'inbox.k.incentive': 'Incentive',
     'inbox.k.supplies': 'Supplies',
+    'inbox.k.jd_proposal': 'JD Template Change', 'inbox.k.privacy_request': 'Privacy Request', 'inbox.f.jd_proposals': 'JD Changes', 'inbox.f.privacy': 'Privacy Requests',   // §77
   },
   hi: {
     'inbox.title': 'इनबॉक्स', 'inbox.waiting': '{n} बाकी', 'inbox.overdue_n': '{n} देर से',
@@ -71,6 +72,7 @@ export default {
     'inbox.k.incident': 'घटना', 'inbox.k.webhook_failing': 'वेबहुक', 'inbox.k.access_review': 'एक्सेस जाँच', 'inbox.k.advert': 'विज्ञापन मंज़ूरी', 'inbox.k.shortlist': 'शॉर्टलिस्ट',
     'inbox.k.incentive': 'इंसेंटिव',
     'inbox.k.supplies': 'सप्लाई',
+    'inbox.k.jd_proposal': 'JD टेम्पलेट बदलाव', 'inbox.k.privacy_request': 'गोपनीयता अनुरोध', 'inbox.f.jd_proposals': 'JD बदलाव', 'inbox.f.privacy': 'गोपनीयता अनुरोध',
   },
   ar: {
     'inbox.title': 'البريد الوارد', 'inbox.waiting': '{n} بانتظارك', 'inbox.overdue_n': '{n} متأخرة',
@@ -105,6 +107,7 @@ export default {
     'inbox.k.incident': 'حادثة', 'inbox.k.webhook_failing': 'Webhook', 'inbox.k.access_review': 'مراجعة الصلاحيات', 'inbox.k.advert': 'اعتماد إعلان', 'inbox.k.shortlist': 'القائمة المختصرة',
     'inbox.k.incentive': 'حافز',
     'inbox.k.supplies': 'اللوازم',
+    'inbox.k.jd_proposal': 'تعديل قالب الوصف الوظيفي', 'inbox.k.privacy_request': 'طلب خصوصية', 'inbox.f.jd_proposals': 'تعديلات الوصف الوظيفي', 'inbox.f.privacy': 'طلبات الخصوصية',
   },
   mr: {
     'inbox.title': 'इनबॉक्स', 'inbox.waiting': '{n} बाकी', 'inbox.overdue_n': '{n} उशीर',
@@ -142,6 +145,7 @@ export default {
     'inbox.k.access_review': 'ॲक्सेस तपासणी', 'inbox.k.advert': 'जाहिरात मंजुरी', 'inbox.k.shortlist': 'शॉर्टलिस्ट',
     'inbox.k.incentive': 'इन्सेंटिव्ह',
     'inbox.k.supplies': 'सप्लाय',
+    'inbox.k.jd_proposal': 'JD साचा बदल', 'inbox.k.privacy_request': 'गोपनीयता विनंती', 'inbox.f.jd_proposals': 'JD बदल', 'inbox.f.privacy': 'गोपनीयता विनंत्या',
   },
   ta: {
     'inbox.title': 'இன்பாக்ஸ்', 'inbox.waiting': '{n} காத்திருக்கின்றன', 'inbox.overdue_n': '{n} தாமதம்',
@@ -183,6 +187,7 @@ export default {
     'inbox.k.access_review': 'அணுகல் சரிபார்ப்பு', 'inbox.k.advert': 'விளம்பர ஒப்புதல்', 'inbox.k.shortlist': 'தேர்வுப் பட்டியல்',
     'inbox.k.incentive': 'ஊக்கத்தொகை',
     'inbox.k.supplies': 'பொருட்கள்',
+    'inbox.k.jd_proposal': 'JD வார்ப்புரு மாற்றம்', 'inbox.k.privacy_request': 'தனியுரிமை கோரிக்கை', 'inbox.f.jd_proposals': 'JD மாற்றங்கள்', 'inbox.f.privacy': 'தனியுரிமை கோரிக்கைகள்',
   },
   te: {
     'inbox.title': 'ఇన్‌బాక్స్', 'inbox.waiting': '{n} వేచి ఉన్నాయి', 'inbox.overdue_n': '{n} ఆలస్యం',
@@ -221,6 +226,7 @@ export default {
     'inbox.k.webhook_failing': 'వెబ్‌హుక్', 'inbox.k.access_review': 'యాక్సెస్ తనిఖీ', 'inbox.k.advert': 'ప్రకటన ఆమోదం', 'inbox.k.shortlist': 'షార్ట్‌లిస్ట్',
     'inbox.k.incentive': 'ఇన్సెంటివ్',
     'inbox.k.supplies': 'సామగ్రి',
+    'inbox.k.jd_proposal': 'JD టెంప్లేట్ మార్పు', 'inbox.k.privacy_request': 'గోప్యత అభ్యర్థన', 'inbox.f.jd_proposals': 'JD మార్పులు', 'inbox.f.privacy': 'గోప్యత అభ్యర్థనలు',
   },
   kn: {
     'inbox.title': 'ಇನ್‌ಬಾಕ್ಸ್', 'inbox.waiting': '{n} ಬಾಕಿ', 'inbox.overdue_n': '{n} ತಡ',
@@ -259,6 +265,7 @@ export default {
     'inbox.k.webhook_failing': 'ವೆಬ್‌ಹುಕ್', 'inbox.k.access_review': 'ಪ್ರವೇಶ ಪರಿಶೀಲನೆ', 'inbox.k.advert': 'ಜಾಹೀರಾತು ಅನುಮೋದನೆ', 'inbox.k.shortlist': 'ಶಾರ್ಟ್‌ಲಿಸ್ಟ್',
     'inbox.k.incentive': 'ಪ್ರೋತ್ಸಾಹಧನ',
     'inbox.k.supplies': 'ಸಾಮಗ್ರಿ',
+    'inbox.k.jd_proposal': 'JD ಟೆಂಪ್ಲೇಟ್ ಬದಲಾವಣೆ', 'inbox.k.privacy_request': 'ಗೌಪ್ಯತೆ ವಿನಂತಿ', 'inbox.f.jd_proposals': 'JD ಬದಲಾವಣೆಗಳು', 'inbox.f.privacy': 'ಗೌಪ್ಯತೆ ವಿನಂತಿಗಳು',
   },
   bn: {
     'inbox.title': 'ইনবক্স', 'inbox.waiting': '{n}টি বাকি', 'inbox.overdue_n': '{n}টি দেরি',
@@ -296,6 +303,7 @@ export default {
     'inbox.k.access_review': 'অ্যাক্সেস যাচাই', 'inbox.k.advert': 'বিজ্ঞাপন অনুমোদন', 'inbox.k.shortlist': 'শর্টলিস্ট',
     'inbox.k.incentive': 'ইনসেনটিভ',
     'inbox.k.supplies': 'সরঞ্জাম',
+    'inbox.k.jd_proposal': 'JD টেমপ্লেট পরিবর্তন', 'inbox.k.privacy_request': 'গোপনীয়তার অনুরোধ', 'inbox.f.jd_proposals': 'JD পরিবর্তন', 'inbox.f.privacy': 'গোপনীয়তার অনুরোধ',
   },
   ml: {
     'inbox.title': 'ഇൻബോക്സ്', 'inbox.waiting': '{n} കാത്തിരിക്കുന്നു', 'inbox.overdue_n': '{n} വൈകി',
@@ -335,6 +343,7 @@ export default {
     'inbox.k.incident': 'സംഭവം', 'inbox.k.webhook_failing': 'വെബ്ഹുക്ക്', 'inbox.k.access_review': 'ആക്സസ് പരിശോധന', 'inbox.k.advert': 'പരസ്യ അംഗീകാരം', 'inbox.k.shortlist': 'ഷോർട്ട്‌ലിസ്റ്റ്',
     'inbox.k.incentive': 'ഇൻസെന്റീവ്',
     'inbox.k.supplies': 'സാധനങ്ങൾ',
+    'inbox.k.jd_proposal': 'JD ടെംപ്ലേറ്റ് മാറ്റം', 'inbox.k.privacy_request': 'സ്വകാര്യതാ അപേക്ഷ', 'inbox.f.jd_proposals': 'JD മാറ്റങ്ങൾ', 'inbox.f.privacy': 'സ്വകാര്യതാ അപേക്ഷകൾ',
   },
   ur: {
     'inbox.title': 'ان باکس', 'inbox.waiting': '{n} باقی', 'inbox.overdue_n': '{n} تاخیر سے',
@@ -372,5 +381,6 @@ export default {
     'inbox.k.access_review': 'رسائی کی جانچ', 'inbox.k.advert': 'اشتہار کی منظوری', 'inbox.k.shortlist': 'شارٹ لسٹ',
     'inbox.k.incentive': 'انسینٹو',
     'inbox.k.supplies': 'سامان',
+    'inbox.k.jd_proposal': 'JD سانچے کی تبدیلی', 'inbox.k.privacy_request': 'رازداری کی درخواست', 'inbox.f.jd_proposals': 'JD تبدیلیاں', 'inbox.f.privacy': 'رازداری کی درخواستیں',
   },
 }

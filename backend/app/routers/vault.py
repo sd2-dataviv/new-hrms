@@ -21,6 +21,7 @@ HR:
   POST /vault/documents/{id}/verify        POST /vault/documents/{id}/reject {reason}
   PUT  /vault/documents/{id}/share         {manager_ids}  (never a restricted one)
   PUT  /vault/documents/{id}/restricted    {restricted}  (HR who see restricted documents; others: listed, no file)
+  GET/PUT /vault/category-settings         §77: {settings: {category: {restricted, review_months}}}
   POST /vault/policies/{id}/publish        {require_ack, audience: {entities, locations, departments}}
   POST /vault/policies/{id}/file           the policy as a PDF
   GET  /vault/policies/{id}/status         who acknowledged, who not (%)
@@ -68,6 +69,21 @@ def meta(current_user: Employee = Depends(get_current_user)):
     return {"kinds": [{"kind": k, "label": ID_DOCUMENT_LABELS[k], "category": ID_DOCUMENT_CATEGORY.get(k, "other")}
                       for k in ID_DOCUMENT_KINDS],
             "categories": svc.CATEGORY_LABELS}
+
+
+@router.get("/category-settings")
+def category_settings(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    """§77: per category, restricted by default and the review interval."""
+    return {"labels": svc.CATEGORY_LABELS, "settings": svc.category_settings(db)}
+
+
+@router.put("/category-settings")
+def put_category_settings(payload: dict, request: Request, db: Session = Depends(get_db),
+                          current_user: Employee = Depends(require_admin)):
+    out = svc.save_category_settings(db, payload.get("settings") if isinstance(payload, dict) else None)
+    log_action(db, "document_categories_changed", current_user.id, out, request=request,
+               resource_type="settings", resource_id=None)
+    return {"labels": svc.CATEGORY_LABELS, "settings": out}
 
 
 @router.get("/me")

@@ -496,6 +496,11 @@ def run_daily(db: Session, today: date | None = None) -> dict:
         return payouts.purge_files(db, _at(p["pay_cut"]))
     out["payout_files"] = step(payout_files) or 0
 
+    def privacy_requests():                           # §77: closed data requests after 7 years
+        from app.services import privacy_requests as pr
+        return pr.purge_closed(db, today)
+    out["privacy_requests"] = step(privacy_requests) or 0
+
     if any(v for k, v in out.items() if k not in ("errors",)) or out["errors"]:
         log_action(db, "retention_run", None, {**out, "day": today.isoformat()}, resource_type="retention")
     return out

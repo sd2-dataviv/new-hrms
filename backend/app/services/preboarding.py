@@ -41,7 +41,8 @@ GULF = ("AE", "SA", "QA", "KW", "OM", "BH")
 IBAN_LEN = {"AE": 23, "SA": 24, "QA": 29, "KW": 30, "OM": 23, "BH": 22}
 REQUIRED_DOCS = {"IN": ["photo", "pan_card", "aadhaar_masked"], "GULF": ["photo", "passport"]}
 SETTINGS_KEY = "preboarding"
-DEFAULTS = {"sections": {s: True for s in SECTIONS}, "documents": REQUIRED_DOCS, "min_age": 18}
+DEFAULTS = {"sections": {s: True for s in SECTIONS}, "documents": REQUIRED_DOCS, "min_age": 18,
+            "policies": True}                                # §77: policies to accept on the join link
 LINK_DAYS_AFTER_JOINING = 30
 
 
@@ -71,6 +72,8 @@ def save_settings(db: Session, changes: dict) -> dict:
         cur["documents"] = {k: [d for d in v if d in DOC_KINDS] for k, v in changes["documents"].items() if k in ("IN", "GULF")}
     if "min_age" in changes:
         cur["min_age"] = int(changes["min_age"])
+    if "policies" in changes:                               # §77: policies to accept on the join link
+        cur["policies"] = bool(changes["policies"])
     row = db.get(AppSetting, SETTINGS_KEY)
     if row is None:
         db.add(AppSetting(key=SETTINGS_KEY, value=json.dumps(cur)))

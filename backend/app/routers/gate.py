@@ -260,14 +260,18 @@ def visitor_cancel(visitor_id: int, db: Session = Depends(get_db), user: Employe
 
 
 @router.get("/visitors/{visitor_id}/photo")
-def visitor_photo(visitor_id: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+def visitor_photo(visitor_id: int, request: Request, db: Session = Depends(get_db),
+                  user: Employee = Depends(get_current_user)):
     from app.services import filestore
+    from app.services.audit_service import log_view_once
     v = _get(db, Visitor, visitor_id)
     if user.id != v.host_id and v.location_id not in svc.desk_site_ids(db, user):
         raise HTTPException(403, "Not your visitor")
     path = svc.photo_path(v)
     if not path:
         raise HTTPException(404, "No photo")
+    log_view_once(db, "visitor_photo_viewed", user.id, f"visitor:{v.id}", details={"visitor_id": v.id},
+                  request=request, resource_type="visitor", resource_id=v.id)       # §77
     return filestore.send(path, headers={"Cache-Control": "private, no-store"})
 
 

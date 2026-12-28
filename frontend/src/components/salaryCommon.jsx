@@ -53,7 +53,7 @@ const openModals = []
 // A dialog: Escape closes, Tab stays inside, focus goes in and comes back to where it was
 const SIZES = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl', '5xl': 'max-w-5xl' }
 
-export function Modal({ title, titleId, subtitle, footer, onClose, children, wide = false, size, testid, initialFocus }) {
+export function Modal({ title, titleId, subtitle, footer, onClose, children, wide = false, size, testid, initialFocus, closeLabel = 'Close' }) {
   const boxRef = useRef(null)
   const closeRef = useRef(null)
   const closeFn = useRef(onClose)
@@ -88,7 +88,7 @@ export function Modal({ title, titleId, subtitle, footer, onClose, children, wid
             <h2 id={headId} className="text-base font-semibold text-slate-900 break-words">{title}</h2>
             {subtitle && <p className="text-sm text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{subtitle}</p>}
           </div>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close"
+          <button ref={closeRef} type="button" onClick={onClose} aria-label={closeLabel}
             className="p-2 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
             <X size={18} />
           </button>

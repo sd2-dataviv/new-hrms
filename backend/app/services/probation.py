@@ -65,7 +65,8 @@ def policy_view(p: ProbationPolicy, entity=None) -> dict:
             "country": entity.country if entity else None, "employment_type": p.employment_type,
             "length_days": p.length_days, "checkin_days": list(p.checkin_days or []),
             "max_extension_days": p.max_extension_days, "notice_days": p.notice_days,
-            "decision_lead_days": p.decision_lead_days, "leave_after_confirmation": p.leave_after_confirmation,
+            "decision_lead_days": p.decision_lead_days, "early_reminder_days": int(p.early_reminder_days or 0),
+            "leave_after_confirmation": p.leave_after_confirmation,
             "loans_after_confirmation": p.loans_after_confirmation, "is_active": p.is_active}
 
 
@@ -457,8 +458,39 @@ def run_daily(db: Session, today: date | None = None) -> dict:
                                + (f" ({mgr.name})" if mgr else " (no manager: HR)") + ".")
             r.reminded = 2
             out["escalations"] += 1
+    out["early"] = _early_reminders(db, today, cache)
     db.commit()
     return out
+
+
+EARLY_MAX = 60
+
+
+def _early_reminders(db: Session, today: date, cache: dict) -> int:
+    """§77: the policy's days before a probation decision (e.g. 14), the manager (or HR) is told once."""
+    from app.models.workflow import ApprovalReminder
+    from app.services import journeys
+    from app.services.notification_service import notify
+    sent = 0
+    rows = (db.query(ProbationReview).filter(ProbationReview.status == "open", ProbationReview.kind == "decision",
+                                             ProbationReview.due_date > today,
+                                             ProbationReview.due_date <= today + timedelta(days=EARLY_MAX)).all())
+    for r in rows:
+        emp = r.employee
+        if emp is None or not emp.is_active:
+            continue
+        days = int(policy_for(db, emp).early_reminder_days or 0)
+        if not days or (r.due_date - today).days > days:
+            continue
+        if db.query(ApprovalReminder.id).filter_by(kind="probation_early", item_id=r.id, level=1).first():
+            continue
+        mgr = db.get(Employee, emp.reporting_manager_id) if emp.reporting_manager_id else None
+        for pid in ([mgr.id] if mgr else journeys.hr_for(db, emp, cache)):
+            notify(db, pid, title="Probation decision coming up", category="task", link=f"/probation/reviews/{r.id}",
+                   message=f"{emp.name}: the decision is due on {r.due_date:%d %b %Y}.", commit=False)
+        db.add(ApprovalReminder(kind="probation_early", item_id=r.id, level=1))
+        sent += 1
+    return sent
 
 
 # ─────────────────────────────────────────────────────────────── views

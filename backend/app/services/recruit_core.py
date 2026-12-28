@@ -44,7 +44,7 @@ DEFAULTS = {
     "application_months": 6,      # a one-off application (no pool consent)
     "deletion_notice_hours": 48,
     "assistant_name": "Meera",
-    "meera_knockout": True,       # Meera may end screening on a knock-out question
+    "meera_knockout": False,      # §77: a failed knock-out goes to HR review (True: Meera ends screening); ADR 0015
     "consent_version": "2026-12",
     "referral_wait_days": 90,     # the referral bonus is due this long after joining
     "low_confidence": 0.5,        # a resume read below this goes to HR
@@ -58,6 +58,7 @@ DEFAULTS = {
     "panel_sees_pay": False,      # the panel sees the expected pay in the candidate pack
     "rating_sheet": None,         # {traits: [{key, label}], bands: [{label, min, max}]}; None: RATING_DEFAULT
     "reason_codes": None,         # [{code, label}]; None: REASON_DEFAULTS
+    "internal_tell_manager": False,   # §77: an employee's internal application is told to their manager
 }
 # §70: placeholder until the client's SOP list arrives (only "Exceptional 48-60" is from the SOP)
 RATING_DEFAULT = {

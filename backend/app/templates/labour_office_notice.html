@@ -1,0 +1,24 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}NOTICE OF RETRENCHMENT{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }}{% endblock %}
+
+{% block content %}
+  <p>To<br>The Labour Officer / Labour Commissioner</p>
+
+  <p>We give notice that the employment of the person below ends by retrenchment (redundancy).</p>
+
+  <table class="info">
+    <tr><td class="k">Employer</td><td>{{ company.name }}</td></tr>
+    <tr><td class="k">Employee</td><td>{{ employee.name }}{% if employee.code %} ({{ employee.code }}){% endif %}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Joined on</td><td>{{ employee.join_date }}</td></tr>
+    <tr><td class="k">Last working day</td><td>{{ last_working_day }}</td></tr>
+    {% if notice_pay_days %}<tr><td class="k">Pay in lieu of notice</td><td>{{ notice_pay_days }} days</td></tr>{% endif %}
+    {% if reason %}<tr><td class="k">Reason for the retrenchment</td><td>{{ reason }}</td></tr>{% endif %}
+  </table>
+
+  <p>The retrenchment compensation and the pay in lieu of notice are paid in the employee's full and final
+     settlement, as the law requires.</p>
+{% endblock %}

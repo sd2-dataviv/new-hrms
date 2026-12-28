@@ -223,7 +223,7 @@
     },
     "/exits": {
       "what": "People leaving: resignations, notice, clearance; redundancy, confidential, death cases; absence and retirement alerts.",
-      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting"],
+      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting", "termination letter", "labour office notice", "retirement benefits statement", "leaving tax statement", "resignation letter"],
       "tasks": [
         {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"},
         {"do": "Keep a termination confidential, then tell the person", "how": "Start the exit with 'Keep Confidential' ticked; only HR sees it and only Security and IT steps start. Open the exit and press 'Release' to tell the person and their manager. (HR only)", "needs": "employee.write"},
@@ -242,12 +242,13 @@
       "words": ["verify documents", "document verification", "kyc", "expiring documents", "document approval", "visa expiry", "passport expiry", "restricted document", "confidential document"],
       "tasks": [
         {"do": "Verify a document an employee uploaded", "how": "Open Check Documents, go to 'To Check' and press 'Verify' or 'Reject' on the document. (HR only)"},
-        {"do": "Keep a document restricted (medical report, police record)", "how": "Open Check Documents and press 'Mark Restricted' on the document. After that only HR who see restricted documents open it. (HR only)"}
+        {"do": "Keep a document restricted (medical report, police record)", "how": "Open Check Documents and press 'Mark Restricted' on the document. After that only HR who see restricted documents open it. (HR only)"},
+        {"do": "Restrict a kind of document by default or set its review interval", "how": "Open Check Documents, press 'Category Settings', tick 'Restricted by Default' or fill 'Review Every (Months)' and save. (HR only)"}
       ]
     },
     "/hiring": {
       "what": "Recruitment: vacancies, applicants, requisitions, the manager's shortlist, interviews, regret letters, reports.",
-      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool", "regret letter", "advert approval"],
+      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool", "regret letter", "advert approval", "jd template", "job description template", "propose jd change", "internal applicant"],
       "tasks": [
         {"do": "Open a new vacancy", "how": "Open Hiring, go to 'Vacancies' and press 'New Vacancy'. Fill at least 'Site' and 'Designation' and press 'Save'. (HR only)", "needs": "employee.write"},
         {"do": "Ask for a new hire (requisition)", "how": "Open Hiring, go to 'Requisitions', press 'New Requisition', fill it (a new position needs its job description) and press 'Save and Send for Approval'."},
@@ -262,7 +263,8 @@
       "what": "Open jobs in the company: refer someone you know and follow your referrals.",
       "words": ["refer", "referral", "refer a friend", "job openings", "internal jobs", "open positions", "referral bonus", "naukri"],
       "tasks": [
-        {"do": "Refer someone for a job", "how": "Open Jobs & Referrals, press 'Refer Someone' on the job, fill their details and press 'Send Referral'."}
+        {"do": "Refer someone for a job", "how": "Open Jobs & Referrals, press 'Refer Someone' on the job, fill their details and press 'Send Referral'."},
+        {"do": "Apply for an internal job myself", "how": "Open Jobs & Referrals, press 'Apply' on the job, add a note or your resume if you like and press 'Send Application'. Follow it under 'My Applications'. Not while you are serving notice."}
       ]
     },
     "/joiners": {
@@ -568,7 +570,11 @@
     },
     "/privacy/admin": {
       "what": "HR's privacy desk: notices and consent, retention, legal holds and the breach log.",
-      "words": ["consent report", "privacy notice", "data retention", "legal hold", "data breach", "breach log", "dpdp", "gdpr"]
+      "words": ["consent report", "privacy notice", "data retention", "legal hold", "data breach", "breach log", "dpdp", "gdpr", "privacy request", "data request", "delete my data request", "dsar"],
+      "tasks": [
+        {"do": "Work a privacy request (access, correction, deletion)", "how": "Open Privacy (HR), go to the 'Requests' tab and open the request. Press 'Start Work', then 'Mark Done' or 'Refuse' with what was done; 'Move the Due Day' needs a reason. (HR only)"},
+        {"do": "Record a privacy request that came by e-mail or letter", "how": "Open Privacy (HR), go to 'Requests' and press 'Record a Request'. (HR only)"}
+      ]
     },
     "/access-review": {
       "what": "Review who has access: keep or remove each person's access; HR starts a review.",
@@ -606,7 +612,8 @@
       "what": "Your data and consents: read the privacy notices and download your own data.",
       "words": ["privacy", "my data", "download my data", "consent", "data export", "personal data"],
       "tasks": [
-        {"do": "Download my own data", "how": "Click your name at the bottom of the menu, open Privacy and press 'Download (ZIP)'."}
+        {"do": "Download my own data", "how": "Click your name at the bottom of the menu, open Privacy and press 'Download (ZIP)'."},
+        {"do": "Ask HR to correct, delete or stop using my data", "how": "Open Privacy, press 'New Request' under My Requests, choose the kind, write the details and press 'Send Request'. HR answers by the due day shown."}
       ]
     },
     "/workflow?tab=stand-in": {
@@ -621,7 +628,8 @@
       "words": ["resign", "resignation", "quit", "naukri chhodna", "job chhodna", "istifa", "notice period", "last working day", "relieving", "इस्तीफा"],
       "tasks": [
         {"do": "Resign from the company", "how": "Click your name at the bottom of the menu and open Leaving the Company. Fill the 'Resign' form, press 'Continue' and then 'Yes, Send My Resignation'."},
-        {"do": "Take back my resignation", "how": "Open Leaving the Company and press 'Withdraw My Resignation'."}
+        {"do": "Take back my resignation", "how": "Open Leaving the Company and press 'Withdraw My Resignation'."},
+        {"do": "Add my signed resignation letter", "how": "In the 'Resign' form choose the file under 'Resignation Letter' (a PDF or a photo). After sending, open Leaving the Company and press 'Add Letter' or 'Replace Letter' while it waits for approval."}
       ]
     }
   }

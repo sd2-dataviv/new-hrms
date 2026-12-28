@@ -12,6 +12,7 @@ Phase 11 C: pre-boarding.
   POST /public/join/{token}/submit                everything there -> HR checks it
   GET  /public/join/{token}/appointment           the appointment letter, once HR sent it
   POST /public/join/{token}/appointment/accept    {full_name}
+  GET  /public/join/{token}/policies/{id}/file    §77: a policy's PDF; POST .../policies/{id}/ack  "I accept"
 
   HR:
   GET  /candidates/{id}/preboarding               all of it (bank / ID numbers masked), files, readiness
@@ -84,6 +85,7 @@ class SettingsIn(BaseModel):
     sections: Optional[dict[str, bool]] = None
     documents: Optional[dict[str, list[str]]] = None
     min_age: Optional[int] = Field(None, ge=14, le=21)
+    policies: Optional[bool] = None                 # §77: policies to accept on the join link
 
 
 def _mask(v: Optional[str], keep: int = 4) -> Optional[str]:
@@ -123,7 +125,7 @@ def _form(db: Session, c: Candidate, masked: bool, viewer: Employee | None = Non
             data["bank"].pop("account_number_again", None)
     fs = svc.files(db, c)
     a = svc.appointment(c)
-    from app.services import joiner_documents, signer_forms
+    from app.services import joiner_documents, joiner_policies, signer_forms
     owed = joiner_documents.rows(db, c)                 # Phase 5: the documents owed, each with its due date
     base = cand_svc.public_base(None)
     documents = [{**joiner_documents.view(r, viewer, public=not masked),
@@ -135,6 +137,7 @@ def _form(db: Session, c: Candidate, masked: bool, viewer: Employee | None = Non
             "required_documents": svc.required_docs(db, c), "doc_kinds": list(DOC_KINDS),
             "region": svc.region(svc.country_of(db, c)), "country": svc.country_of(db, c),
             "consent_text": svc.CONSENT_TEXT, "missing": svc.missing(db, c, pb),
+            "policies": joiner_policies.for_candidate(db, c),             # §77: to accept before Day 1
             "submitted_at": pb.submitted_at.isoformat() if pb.submitted_at else None,
             "appointment": (cand_svc.offer_view if masked else cand_svc.candidate_view)(a) if a else None}
 
@@ -210,6 +213,29 @@ def verify_code(token: str, payload: CodeIn, request: Request, db: Session = Dep
 def my_form(token: str, request: Request, x_link_session: Optional[str] = Header(None), db: Session = Depends(get_db)):
     l, c = _open(db, token, x_link_session)
     return _form(db, c, masked=False)
+
+
+@public.get("/{token}/policies/{policy_id}/file")
+@limiter.limit("60/minute")
+def policy_file(token: str, policy_id: int, request: Request, x_link_session: Optional[str] = Header(None),
+                db: Session = Depends(get_db)):
+    """§77: a policy's PDF for the joiner."""
+    from app.services import joiner_policies, vault
+    l, c = _open(db, token, x_link_session)
+    p = joiner_policies.policy_for(db, c, policy_id)
+    if not p.file_stored:
+        raise HTTPException(404, "No PDF for this policy")
+    return filestore.send(vault.path(p.file_stored), media_type="application/pdf", filename=p.file_name or "policy.pdf")
+
+
+@public.post("/{token}/policies/{policy_id}/ack")
+@limiter.limit("30/minute")
+def policy_ack(token: str, policy_id: int, request: Request, x_link_session: Optional[str] = Header(None),
+               db: Session = Depends(get_db)):
+    """§77: "I have read and accept this policy" before Day 1."""
+    from app.services import joiner_policies
+    l, c = _open(db, token, x_link_session)
+    return joiner_policies.acknowledge(db, c, policy_id, ip=client_key(request))
 
 
 @public.put("/{token}/sections/{key}")

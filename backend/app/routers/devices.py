@@ -51,7 +51,7 @@ from app.services import (
     secretbox,
     timesheet_service,
 )
-from app.services.audit_service import log_action
+from app.services.audit_service import log_action, log_view_once
 from app.services.central_settings import Actor
 from app.services import filestore                    # 28 O: files decrypted when sent
 
@@ -347,6 +347,7 @@ class CameraIn(_Named):
     location_id: int
     direction: Direction = "both"
     url: str = Field(..., min_length=8, max_length=500)   # rtsp://user:password@host:554/...
+    min_score: Optional[float] = Field(None, ge=0.3, le=0.9)   # §77: this camera's face match; None = the setting
 
 
 class CameraUpdate(_Named):
@@ -355,6 +356,7 @@ class CameraUpdate(_Named):
     direction: Optional[Direction] = None
     url: Optional[str] = Field(None, min_length=8, max_length=500)
     is_active: Optional[bool] = None
+    min_score: Optional[float] = Field(None, ge=0.3, le=0.9)   # §77: null clears it (the setting applies)
 
 
 def _camera_view(db: Session, c: Camera, today_counts: dict | None = None, same_as: dict | None = None,
@@ -371,7 +373,7 @@ def _camera_view(db: Session, c: Camera, today_counts: dict | None = None, same_
             # roadmap 25: what is wrong in words, when the model tries again, the same camera added twice
             "status": camera_status.describe(c.state, c.last_error_code, c.last_error),
             "next_try_at": _iso(c.next_try_at), "same_as": (same_as or {}).get(c.id, []),
-            "last_seen": (last_seen or {}).get(c.id)}
+            "last_seen": (last_seen or {}).get(c.id), "min_score": c.min_score}           # §77
 
 
 def _last_seen(db: Session, since: datetime) -> dict:
@@ -462,7 +464,7 @@ def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db
         adopted = True
     c = Camera(name=payload.name.strip(), server_id=server.id, location_id=payload.location_id,
                direction=payload.direction, url_enc=secretbox.seal(url), model_camera_id=str(made.get("id") or ""),
-               state=made.get("state"))
+               state=made.get("state"), min_score=payload.min_score)
     db.add(c)
     db.flush()
     if adopted:                           # punches the model sent under its own name for it
@@ -482,6 +484,8 @@ def update_camera(camera_id: int, payload: CameraUpdate, request: Request, db: S
     if c is None:
         raise HTTPException(404, "Camera not found")
     data = payload.model_dump(exclude_unset=True)
+    if "min_score" in data:                                   # §77
+        c.min_score = data["min_score"]
     if data.get("location_id") is not None:
         _site(db, data["location_id"])
         c.location_id = data["location_id"]
@@ -609,11 +613,14 @@ def retry_camera(camera_id: int, request: Request, db: Session = Depends(get_db)
 
 
 @router.get("/cameras/{camera_id}/snapshot")
-def camera_snapshot(camera_id: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def camera_snapshot(camera_id: int, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
     c = db.get(Camera, camera_id)
     if c is None or not c.model_camera_id:
         raise HTTPException(404, "Camera not found")
     jpeg = _model(face_model.camera_snapshot, db, c.model_camera_id, server=_server(db, c.server_id))
+    log_view_once(db, "camera_snapshot_viewed", current_user.id, f"camera:{c.id}", details={"camera": c.name},
+                  request=request, resource_type="camera", resource_id=c.id)          # §77
     return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
@@ -775,10 +782,13 @@ def ignore_unmatched(uid: int, request: Request, db: Session = Depends(get_db),
 
 
 @router.get("/unmatched/{uid}/photo")
-def unmatched_photo(uid: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def unmatched_photo(uid: int, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
     u = _unmatched(db, uid)
     if not u.photo_path or not os.path.exists(u.photo_path):
         raise HTTPException(404, "No picture")
+    log_view_once(db, "unmatched_face_viewed", current_user.id, f"unmatched:{u.id}", details={"unmatched_id": u.id},
+                  request=request, resource_type="unmatched_face", resource_id=u.id)   # §77
     return filestore.send(u.photo_path, media_type="image/jpeg")
 
 
@@ -822,4 +832,7 @@ def punch_photo(punch_id: int, request: Request, db: Session = Depends(get_db),
     ensure_self_or_admin(p.employee_id, current_user, db, request, "punch_photo", allow_manager=True)  # 46 A: their manager too
     if not p.photo_path or not os.path.exists(p.photo_path):
         raise HTTPException(404, "No picture for this punch (or it was deleted after the retention period)")
+    if current_user.id != p.employee_id:                                   # §77: HR's and managers' views
+        log_view_once(db, "punch_photo_viewed", current_user.id, f"punch:{p.id}", details={"punch_id": p.id},
+                      request=request, resource_type="employee", resource_id=p.employee_id)
     return filestore.send(p.photo_path, media_type="image/jpeg")

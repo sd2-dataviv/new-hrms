@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
 import { money } from '../services/money'
+import { useI18n, fillParts } from '../i18n'
 import { Modal } from './salaryCommon'
 
 /* Phase 14 A: what the expense screens share (pages/Expenses.jsx, ExpenseClaim.jsx, ExpenseTrip.jsx,
@@ -184,27 +185,29 @@ export async function fetchReceipt(line) {
   return { url: URL.createObjectURL(data), type: data.type || headers?.['content-type'] || line.receipt?.type, name: line.receipt?.name || 'receipt' }
 }
 
+// Any file (a receipt, a document, a letter), in the screen's language
 export function ReceiptViewer({ view, onClose }) {
+  const { t } = useI18n()
   useEffect(() => () => { if (view?.url) setTimeout(() => URL.revokeObjectURL(view.url), 30_000) }, [view?.url])
   const image = /^image\//.test(view.type || '')
   return (
-    <Modal title={view.title} titleId="receipt-title" size="3xl" testid="receipt-viewer" onClose={onClose}
+    <Modal title={view.title} titleId="receipt-title" size="3xl" testid="receipt-viewer" onClose={onClose} closeLabel={t('common.close')}
       footer={(
         <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
           <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center">
-            <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
+            <ExternalLink size={15} aria-hidden="true" /> {t('doc.viewer.new_tab')}
           </a>
           <a href={view.url} download={view.name || 'receipt'} className="btn-secondary min-h-11 sm:min-h-0 justify-center">
-            <Download size={15} aria-hidden="true" /> Download
+            <Download size={15} aria-hidden="true" /> {t('doc.viewer.download')}
           </a>
-          <button type="button" onClick={onClose} aria-label="Close the receipt" data-testid="receipt-close"
-            className="btn-primary min-h-11 sm:min-h-0 justify-center">Close</button>
+          <button type="button" onClick={onClose} aria-label={t('doc.viewer.close')} data-testid="receipt-close"
+            className="btn-primary min-h-11 sm:min-h-0 justify-center">{t('common.close')}</button>
         </div>
       )}>
       {image ? (
         <img src={view.url} alt={view.title} className="block max-h-[70vh] max-w-full mx-auto object-contain rounded-lg" data-testid="receipt-image" />
       ) : (
-        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">This is a PDF ({view.name}). Open it in a new tab or download it.</p>
+        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{fillParts(t('doc.viewer.pdf'), { name: <bdi>{view.name}</bdi> })}</p>
       )}
     </Modal>
   )
