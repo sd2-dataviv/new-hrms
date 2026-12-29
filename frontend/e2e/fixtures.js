@@ -308,7 +308,7 @@ export const ROOT_BOX = process.env.E2E_BACKEND_CONTAINER || (process.env.E2E_DB
 // A root token, made as a sign-in makes it (the test root is made once, active, with an unknown password)
 export function rootToken() {
   if (process.env.E2E_ROOT_TOKEN) return process.env.E2E_ROOT_TOKEN
-  if (!canBeRoot()) throw new Error('no system root here: never on the client\'s live stack, and only with a backend container')
+  if (!canBeRoot()) throw new Error('no system root here: never on the public test site, and only with a backend container')
   const py = [
     'import sys, secrets',
     'from app.core.database import SessionLocal',

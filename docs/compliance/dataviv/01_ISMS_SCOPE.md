@@ -27,7 +27,7 @@ companies in India and the Gulf, supports it, and runs test and hosted environme
 | Source code and repo | the HRMS repo (backend, frontend, mobile, controlplane, deploy, docs), its history, branches and tags; the git host `<GitHub organisation / other>` |
 | Development process | planning (roadmap), coding (including AI coding assistants), code review, tests, CI, security scans (`scripts/security_scan.sh`), SBOM |
 | Releases | Docker images (`hr-backend`, `hr-frontend`, control plane), the image registry `<name>`, Android APK / AAB and its signing key, release notes, version tags |
-| Environments Dataviv runs | local test stacks on a developer PC (5205 for the automated suites, 5215 for the tester; made-up data only); the client's company on its own server (`hrms-test.instavivai.com`) and its backups; the control plane and cloud client stacks (`hrms-c-<slug>`) when live; the push relay when live |
+| Environments Dataviv runs | local test stacks on a developer PC (5205 for the automated suites, 5215 for the tester); the public test site on its own server (`hrms-test.instavivai.com`, test data only) and its backups; the control plane and cloud client stacks (`hrms-c-<slug>`) when live; the push relay when live |
 | Support | tickets, remote sessions and any support access to customer systems; customer files received for support |
 | People | Dataviv staff, contractors and interns who touch the above |
 | Devices | Dataviv laptops and phones, and personal devices allowed under `12_ACCEPTABLE_USE.md` |
@@ -84,7 +84,7 @@ companies in India and the Gulf, supports it, and runs test and hosted environme
 | Dataviv → customer servers | support sessions | customer approval per ticket, named account, time limit, logs on both sides |
 | Customers → Dataviv | support files, logs, sometimes data | encrypted transfer, restricted folder, deleted on a schedule (`11_...`) |
 | Dataviv → AI model hosting | model calls (OCR, assistant, face) | addresses set per install; no customer data to providers that train on it |
-| Internet → the client's company, control plane | browsers, sign-up | HTTPS, rate limits, two-step, encryption at rest; test data only on the local test stacks |
+| Internet → public test site, control plane | browsers, sign-up | HTTPS, rate limits, two-step, no real customer data |
 
 ## 8. Requirements that drive the ISMS
 

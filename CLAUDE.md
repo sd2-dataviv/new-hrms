@@ -42,7 +42,8 @@ Docker has about 7.6 GB: never run all stacks plus a suite plus extra browsers a
 - Comments: one short line or none. UI labels in Title Case. They/them for people.
 - No duplicate code: reuse the shared components and services before writing new ones.
 - Keep each file's line endings (many are CRLF): check with `file <path>` before and after editing.
-- The client's live company runs on its own server (not this machine): its data and deploys are the owner's.
+- The public test site (`hrms-test.instavivai.com`, test data only) runs on its own server, not this machine: its
+  deploys are the owner's.
 - UI text never promises AI chats are private: HR reviews AI questions and answers under AI Insights.
 
 ## Agents and skills

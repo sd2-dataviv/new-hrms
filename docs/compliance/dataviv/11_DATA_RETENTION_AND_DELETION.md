@@ -17,7 +17,7 @@
 | ISMS records (policies, risk register, reviews, audits, incidents, access reviews) | `<3 years>` (one certification cycle) or longer if a contract says so | deleted | ISO 27001 / SOC 2 evidence |
 | Customer data received for support (dumps, logs, screenshots, files) | until the ticket closes, at most `<30 days>` | deleted from every place, deletion noted in the ticket | customer's instruction |
 | Hosted client stacks (when live) | contract term | on cancel: export to the customer, delete after 30 days (control plane, with confirmation) | contract / DPA |
-| Backups of hosted stacks and the client's server | 30 days (`BACKUP_KEEP_DAYS`) | oldest set deleted | recovery |
+| Backups of hosted stacks and the test site | 30 days (`BACKUP_KEEP_DAYS`) | oldest set deleted | recovery |
 | Server and access logs | `<12 months>` | deleted | security monitoring |
 | Support tickets | `<3 years>` after closing | deleted or anonymised | service record |
 | Customer contacts and contracts | contract term + `<8 years>` | deleted | tax and contract law `<check>` |
