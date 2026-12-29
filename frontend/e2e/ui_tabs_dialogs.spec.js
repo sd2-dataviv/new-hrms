@@ -35,6 +35,7 @@ test('Leaves tabs on a phone: the row scrolls sideways, every tab can be reached
   await loginAs('alice', '/leaves')
   const list = page.getByRole('tablist', { name: 'Leaves' })
   const tabs = list.getByRole('tab')
+  await expect(tabs.first()).toBeVisible()                // count() does not wait for the page to draw them
   const n = await tabs.count()
   expect(n).toBeGreaterThanOrEqual(5)
   for (let i = 0; i < n; i++) {
