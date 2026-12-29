@@ -68,9 +68,9 @@ test('a bill photo is scanned on a phone and the AI fills the line @mobile', asy
   await expect(page.getByTestId(`line-ocr-pending-${id}`).or(page.getByTestId(`line-ocr-${id}`))).toBeVisible()
 
   let ocr = line.ocr
-  for (let i = 0; i < 36 && ocr?.status === 'pending'; i++) {
+  for (let i = 0; i < 60 && ocr?.status === 'pending'; i++) {
     if (/could not read the bill yet/i.test(ocr.note || '')) break
-    await page.waitForTimeout(5000)
+    await page.waitForTimeout(3000)          // under uvicorn's 5 s keep-alive: at 5 s a reused socket can "hang up"
     ocr = (await (await me.get(`/api/expenses/claims/${claimId}`)).json()).lines.find((l) => l.id === id).ocr
   }
   await me.dispose()
