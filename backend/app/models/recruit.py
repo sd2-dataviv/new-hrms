@@ -46,6 +46,7 @@ CHANNELS = ("careers", "google", "meera", "whatsapp", "qr", "referral", "agency"
             "naukri", "naukrigulf", "indeed", "linkedin", "bayt", "apna", "workindia", "other",
             "internal")                                                   # §77: an employee applied themselves
 CONNECTORS = ("naukri", "naukrigulf", "indeed", "linkedin", "bayt")
+CHANNEL_KINDS = ("newspaper", "job_board", "intranet", "other")          # §80 D1: HR's named channels
 ADVERT_STATUSES = ("none", "waiting", "approved", "changes")
 SHORTLIST_DECISIONS = ("shortlist", "reject", "hr", "closed")
 PRESCREEN_OUTCOMES = ("pass", "fail", "hold")
@@ -327,6 +328,7 @@ class Application(Base):
     form          = Column(JSON, nullable=True)                               # the application form's extra answers
     form_submitted_at = Column(DateTime, nullable=True)
     reserve_rank  = Column(SmallInteger, nullable=True)                       # 2 / 3: the next choice after a decline
+    selection_call = Column(JSON, nullable=True)                              # §80 D5: {on, by, by_name, feedback, recorded_by, at}
     applied_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
     stage_at      = Column(DateTime, nullable=False, default=datetime.utcnow)
     last_message_at = Column(DateTime, nullable=True)
@@ -502,12 +504,13 @@ class ChannelAccount(Base):
 
 class ChannelPost(Base):
     __tablename__ = "channel_posts"
-    __table_args__ = (UniqueConstraint("vacancy_id", "channel", name="uq_channel_post"),)
+    __table_args__ = (UniqueConstraint("vacancy_id", "channel", "channel_name", name="uq_channel_post"),)
 
     id            = Column(Integer, primary_key=True, index=True)
     vacancy_id    = Column(Integer, ForeignKey("vacancies.id", ondelete="CASCADE"), nullable=False, index=True)
     entity_id     = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False, index=True)
     channel       = Column(String(20), nullable=False)
+    channel_name  = Column(String(80), nullable=False, default="", server_default="")   # §80 D1: a named channel ("other")
     status        = Column(String(10), nullable=False, default="draft")       # draft / live / manual / failed / closed
     external_id   = Column(String(120), nullable=True)
     url           = Column(String(500), nullable=True)

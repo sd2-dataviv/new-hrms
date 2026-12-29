@@ -37,7 +37,7 @@ const FACE_SLOTS = [1, 2, 3]
 const MAX_FILE = 8 * 1024 * 1024
 const IBAN_LEN = { AE: 23, SA: 24, QA: 29, KW: 30, OM: 23, BH: 22 }
 const NATIONALITIES = ['IN', 'PK', 'BD', 'NP', 'LK', 'PH', 'ID', 'MM', 'AF', 'EG', 'SD', 'YE', 'JO', 'SY', 'LB', 'ET', 'KE', 'UG', 'GH', 'NG',
-  'AE', 'SA', 'QA', 'KW', 'OM', 'BH']
+  'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'JM']
 const sessionKey = (token) => `join-session:${token}`
 const screenKey = (token) => `join-screen:${token}`
 
@@ -185,7 +185,7 @@ function personalFields(t, country) {
     { heading: t('join.addressTitle') },
     { name: 'address', label: t('join.f.address'), hint: t('join.h.address'), textarea: true, autoComplete: 'street-address', maxLength: 300 },
     { name: 'city', label: t('join.f.city'), autoComplete: 'address-level2', maxLength: 60 },
-    { name: 'state', label: t(india ? 'join.f.state' : 'join.f.region'), autoComplete: 'address-level1', maxLength: 60, optional: !india },
+    { name: 'state', label: t(india ? 'join.f.state' : country === 'JM' ? 'join.f.parish' : 'join.f.region'), autoComplete: 'address-level1', maxLength: 60, optional: !india },
     { name: 'postal_code', label: t(india ? 'join.f.pin' : 'join.f.postal'), autoComplete: 'postal-code', optional: !india,
       inputMode: india ? 'numeric' : 'text', maxLength: india ? 6 : 10, dir: 'ltr', check: india ? 'pincode' : undefined,
       transform: india ? (v) => v.replace(/\D/g, '') : undefined },
@@ -201,6 +201,18 @@ const upper = (re) => (v) => v.toUpperCase().replace(re, '')
 const groupIban = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 34).replace(/(.{4})(?=.)/g, '$1 ')
 
 function bankFields(t, region, country) {
+  if (region === 'JM') {                    // §79: Jamaica, an account number and the bank and branch
+    return [
+      { name: 'holder', label: t('join.f.holder'), hint: t('join.h.holder'), autoComplete: 'name', maxLength: 120 },
+      { name: 'account_number', label: t('join.f.account_number'), hint: t('join.h.account_number'), inputMode: 'numeric', autoComplete: 'off',
+        maxLength: 18, dir: 'ltr', transform: (v) => v.replace(/\D/g, '') },
+      { name: 'account_number_again', label: t('join.f.account_number_again'), inputMode: 'numeric', autoComplete: 'off', maxLength: 18, dir: 'ltr',
+        transform: (v) => v.replace(/\D/g, ''), initial: (saved) => saved.account_number },
+      { name: 'bank_name', label: t('join.f.bank_name'), autoComplete: 'off', maxLength: 120 },
+      { name: 'branch_code', label: t('join.f.branch_code'), hint: t('join.h.branch_code'), optional: true, autoComplete: 'off', maxLength: 20,
+        dir: 'ltr', upper: true, transform: upper(/[^A-Z0-9 -]/g) },
+    ]
+  }
   if (region === 'GULF') {
     return [
       { name: 'holder', label: t('join.f.holder'), hint: t('join.h.holder'), autoComplete: 'name', maxLength: 120 },
@@ -222,6 +234,15 @@ function bankFields(t, region, country) {
 }
 
 function idsFields(t, region, country, locale) {
+  if (region === 'JM') {                    // §79: the TRN (9 digits, written 123-456-789 too) and the NIS number
+    return [
+      { name: 'trn', label: t('join.f.trn'), hint: t('join.h.trn'), inputMode: 'numeric', autoComplete: 'off', maxLength: 11, dir: 'ltr',
+        transform: (v) => v.replace(/[^\d-]/g, ''), out: (v) => v.replace(/\D/g, ''),
+        check: (v) => (v && v.replace(/\D/g, '').length !== 9 ? t('join.e.trn') : '') },
+      { name: 'nis_number', label: t('join.f.nis_number'), hint: t('join.h.nis_number'), optional: true, autoComplete: 'off', maxLength: 12,
+        dir: 'ltr', upper: true, transform: upper(/[^A-Z0-9]/g) },
+    ]
+  }
   if (region === 'GULF') {
     const nid = { AE: 'join.f.emirates_id', SA: 'join.f.iqama', QA: 'join.f.qid' }[country] || 'join.f.national_id'
     return [
@@ -306,7 +327,8 @@ function PlainSection({ k, prefix, fields, f, ctx, locked, onSaved, onNext }) {
     e.preventDefault()
     if (locked || pending) return
     // a typed PIN code / phone in the wrong format: said here, not sent
-    const bad = Object.fromEntries(fields.filter((x) => x.check).map((x) => [x.name, formatProblem(v[x.name], x.check)]).filter(([, m]) => m))
+    const bad = Object.fromEntries(fields.filter((x) => x.check)
+      .map((x) => [x.name, typeof x.check === 'function' ? x.check(v[x.name]) : formatProblem(v[x.name], x.check)]).filter(([, m]) => m))
     if (Object.keys(bad).length) { setErrors(bad); focusFirstError(); return }
     save(Object.fromEntries(fields.filter((x) => x.name).map((x) => {
       const s = String(v[x.name] ?? '').trim()
@@ -455,7 +477,7 @@ function postFile(ctx, { kind, slot, blob, name }) {
 
 // A document's name in the joiner's language: our words for a kind we know, else HR's own
 function docLabel(t, kind, country, fallback) {
-  if (kind === 'national_id') return t({ AE: 'join.f.emirates_id', SA: 'join.f.iqama', QA: 'join.f.qid' }[country] || 'join.doc.national_id')
+  if (kind === 'national_id') return t({ AE: 'join.f.emirates_id', SA: 'join.f.iqama', QA: 'join.f.qid', JM: 'join.doc.national_id_jm' }[country] || 'join.doc.national_id')
   const k = `join.doc.${kind}`
   return t(k) !== k ? t(k) : (fallback || kind)
 }
@@ -645,7 +667,7 @@ function DocumentsSection({ f, ctx, locked, onNext }) {
   }, [ctx])
   const owed = f.documents || []
   const required = f.required_documents || []
-  const hidden = f.region === 'GULF' ? ['pan_card', 'aadhaar_masked'] : ['visa', 'national_id']
+  const hidden = { GULF: ['pan_card', 'aadhaar_masked'], JM: ['pan_card', 'aadhaar_masked', 'visa'] }[f.region] || ['visa', 'national_id']
   const fileOf = (kind) => (f.files || []).find((x) => x.kind === kind)
   const optional = (f.doc_kinds || []).filter((k) => !required.includes(k) && !hidden.includes(k))
   const shownOptional = optional.filter((k) => more || fileOf(k))

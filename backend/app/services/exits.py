@@ -14,6 +14,7 @@ Phase 13: exits.
   run_due(db)                          the scheduler: access off for exits whose last day has passed
   release / end_access_now             69: a confidential exit told to the person; access off at once with
                                        tasks for IT, Security and Finance (more in exit_playbooks)
+  jm_weekly / law_notice               §79: Jamaica's normal week's wage and the ETRP Act's notice pay in lieu
 """
 from __future__ import annotations
 
@@ -33,7 +34,8 @@ from app.services import org_scope
 
 log = logging.getLogger(__name__)
 SETTINGS_KEY = "exit"
-NOTICE_DEFAULTS = {"IN": 30, "AE": 30, "SA": 60, "QA": 30, "KW": 90, "OM": 30, "BH": 30}
+NOTICE_DEFAULTS = {"IN": 30, "AE": 30, "SA": 60, "QA": 30, "KW": 90, "OM": 30, "BH": 30, "JM": 14}
+GENDERS = ("male", "female")                        # §79: a company's retirement age may differ by these
 ALUMNI_DAYS = 365
 INTERVIEW_RATINGS = ("manager", "pay", "growth", "workload", "culture")
 EXIT_TEMPLATE_FLAG = "journey_exit_template_seeded"
@@ -41,6 +43,8 @@ ABANDON_DAYS = 3                                    # 69: an alert after more th
 RETIREMENT_AGE = 60                                 # 69: a company may set its own (0: none)
 COVER_MONTHS = {"redundancy": 3, "retirement": 6}   # 69: health cover after the last day, by kind
 BEFORE_RELEASE = ("security", "it")                 # 69: a confidential exit's steps before the person is told
+PENSION_STATEMENT_DAYS = 5                          # §80: working days for the pension administrator's statement
+COUNSELLING_TEXT_MAX = 4000
 
 
 def _err(field: str, msg: str):
@@ -60,8 +64,14 @@ def settings_of(db: Session) -> dict:
             "abandon_days": int(saved.get("abandon_days", ABANDON_DAYS)),
             "retirement_age": int(saved.get("retirement_age", RETIREMENT_AGE)),
             "retirement_ages": {str(k): int(v) for k, v in (saved.get("retirement_ages") or {}).items()},
+            "retirement_ages_by_gender": {str(k): {g: int(n) for g, n in (v or {}).items() if g in GENDERS}  # §79
+                                          for k, v in (saved.get("retirement_ages_by_gender") or {}).items()},
             "cover_months": {**COVER_MONTHS, **(saved.get("cover_months") or {})},
-            "welfare_amounts": {str(k): float(v) for k, v in (saved.get("welfare_amounts") or {}).items()}}  # §77
+            "welfare_amounts": {str(k): float(v) for k, v in (saved.get("welfare_amounts") or {}).items()},  # §77
+            "pension_statement_days": int(saved.get("pension_statement_days", PENSION_STATEMENT_DAYS)),     # §80
+            "interview_form": saved.get("interview_form") or None,                                         # §80
+            "counselling": {"text": str((saved.get("counselling") or {}).get("text") or ""),
+                            "file": (saved.get("counselling") or {}).get("file") or None}}
 
 
 WELFARE_MAX = 10_000_000
@@ -78,11 +88,41 @@ def _age_ok(v) -> bool:
 
 
 def retirement_age_for(db: Session, emp: Employee) -> int:
-    """69: the company's retirement age, else the default; 0: none."""
+    """69: the company's retirement age, else the default; 0: none. §79: the company's age for their gender wins."""
     s = settings_of(db)
     ent = org_scope.entity_of(db, emp)
+    if ent is not None:
+        by_gender = s["retirement_ages_by_gender"].get(str(ent.id), {}).get((emp.gender or "").strip().lower())
+        if by_gender is not None:
+            return by_gender
     own = s["retirement_ages"].get(str(ent.id)) if ent else None
     return s["retirement_age"] if own is None else own
+
+
+def jm_weekly(emp: Employee, rules: dict) -> tuple[float, str]:
+    """§79: a normal week's wage and how: the month x 12 / 52, a day's rate x 5, an hour's x the week's hours."""
+    basis = emp.pay_basis or "monthly"
+    if basis == "monthly":
+        from app.services import jamaica_payroll
+        monthly = float(emp.monthly_salary or 0)
+        return round(jamaica_payroll.weekly_wage(monthly), 2), f"monthly pay {monthly:,.2f} x 12 / 52"
+    rate = float(emp.pay_rate or 0)
+    if basis == "hourly":
+        hours = float(rules.get("minimum_wage_weekly_hours") or 40)
+        return round(rate * hours, 2), f"hourly rate {rate:,.2f} x {hours:g} hours"
+    return round(rate * 5, 2), f"daily rate {rate:,.2f} x 5 days"
+
+
+def law_notice(db: Session, emp: Employee, last_day: date, reason: str) -> tuple[int, float, float]:
+    """§79: notice pay in lieu by law, (calendar days, weeks, years of service): Jamaica's employer notice for the
+    service (ETRP Act) on a redundancy; (0, 0, years) elsewhere."""
+    from app.services import india_compliance, jamaica_payroll
+    ent = org_scope.entity_of(db, emp)
+    years = jamaica_payroll.service_years(india_compliance.to_date(emp.join_date), last_day)
+    if reason != "redundancy" or not jamaica_payroll.is_jamaica(ent):
+        return 0, 0.0, years
+    weeks = jamaica_payroll.notice_weeks(india_compliance.rules_of(ent), years)
+    return int(round(weeks * 7)), weeks, years
 
 
 LAST_DAY_SLACK = 180          # a resignation's last day: at most this long after the notice ends
@@ -127,6 +167,34 @@ def save_settings(db: Session, changes: dict) -> dict:
                 errs.append({"loc": ["body", "retirement_ages", k], "msg": "0 (none) or 45 to 80", "type": "value_error"})
             else:
                 cur["retirement_ages"][str(k)] = v
+    if changes.get("retirement_ages_by_gender") is not None:     # §79: {company id: {male: age, female: age}}
+        from app.models.org import LegalEntity
+        known = {str(i) for (i,) in db.query(LegalEntity.id)}
+        for k, v in changes["retirement_ages_by_gender"].items():
+            loc = ["body", "retirement_ages_by_gender", k]
+            if str(k) not in known:
+                errs.append({"loc": loc, "msg": "Not a known company", "type": "value_error"})
+                continue
+            if v is None:
+                cur["retirement_ages_by_gender"].pop(str(k), None)
+                continue
+            if not isinstance(v, dict):
+                errs.append({"loc": loc, "msg": "An age for male and for female", "type": "value_error"})
+                continue
+            ages = dict(cur["retirement_ages_by_gender"].get(str(k), {}))
+            for g, n in v.items():
+                if g not in GENDERS:
+                    errs.append({"loc": [*loc, g], "msg": "male or female", "type": "value_error"})
+                elif n is None:
+                    ages.pop(g, None)
+                elif not _age_ok(n):
+                    errs.append({"loc": [*loc, g], "msg": "0 (none) or 45 to 80", "type": "value_error"})
+                else:
+                    ages[g] = n
+            if ages:
+                cur["retirement_ages_by_gender"][str(k)] = ages
+            else:
+                cur["retirement_ages_by_gender"].pop(str(k), None)
     for k, v in (changes.get("cover_months") or {}).items():
         if k not in KINDS:
             errs.append({"loc": ["body", "cover_months", k], "msg": "Not a kind of exit", "type": "value_error"})
@@ -147,6 +215,27 @@ def save_settings(db: Session, changes: dict) -> dict:
                              "type": "value_error"})
             else:
                 cur["welfare_amounts"][str(k)] = round(float(v), 2)
+    if changes.get("pension_statement_days") is not None:   # §80
+        v = changes["pension_statement_days"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 30:
+            errs.append({"loc": ["body", "pension_statement_days"], "msg": "1 to 30 working days", "type": "value_error"})
+        else:
+            cur["pension_statement_days"] = v
+    if changes.get("interview_form") is not None:           # §80: {} = the five ratings
+        from app.services import exit_details
+        try:
+            cur["interview_form"] = exit_details.clean_form(changes["interview_form"])
+        except HTTPException as e:
+            errs.extend(e.detail if isinstance(e.detail, list) else [])
+    if changes.get("counselling_text") is not None:         # §80
+        text = str(changes["counselling_text"]).strip()
+        if len(text) > COUNSELLING_TEXT_MAX:
+            errs.append({"loc": ["body", "counselling_text"], "msg": f"At most {COUNSELLING_TEXT_MAX} characters",
+                         "type": "value_error"})
+        else:
+            cur["counselling"] = {**cur["counselling"], "text": text}
+    if "counselling_file" in changes:                       # §80: set by the upload, never by the form
+        cur["counselling"] = {**cur["counselling"], "file": changes["counselling_file"]}
     if errs:                                                # refused, never changed in silence
         raise HTTPException(422, errs)
     row = db.get(AppSetting, SETTINGS_KEY)
@@ -401,6 +490,9 @@ def _announce(db: Session, case: ExitCase, by: Employee | None) -> None:
     from app.services import messaging
     messaging.notify_employee(db, emp, "hr_message",
                               message=f"your last working day is {last_day:%d %b %Y}. HR will share the next steps.")
+    if case.kind == "redundancy":                      # §80: HR's counselling and support information
+        from app.services import exit_details
+        exit_details.share_counselling(db, case, by, quiet=True)
 
 
 def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
@@ -416,16 +508,29 @@ def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
     j = case.journey
     if j is not None and j.status == "active":
         journeys.reschedule(db, j, case.last_day)
+        _after_journey(db, case)
         return
     if db.query(Journey.id).filter(Journey.employee_id == emp.id, Journey.kind == "exit", Journey.status == "active").first():
         return
     try:
         j = journeys.start(db, "exit", emp, case.last_day, created_by=by.id if by else None, commit=False,
-                           exit_kind=case.kind, keep=(lambda s: s.owner in BEFORE_RELEASE) if case.hidden else None)
+                           exit_kind=case.kind,
+                           keep=(lambda s: s.owner in BEFORE_RELEASE and s.title not in AFTER_RELEASE)
+                           if case.hidden else None)
         db.flush()
         case.journey_id = j.id
+        _after_journey(db, case)
     except HTTPException as e:                                 # no exit template fits: HR adds one
         log.warning("exit %s: no journey: %s", case.id, e.detail)
+
+
+def _after_journey(db: Session, case: ExitCase) -> None:
+    """§80: the health card step says kept or destroyed; the pension statement keeps its own due day."""
+    from app.services import exit_details
+    try:
+        exit_details.after_journey(db, case)
+    except Exception:  # noqa: BLE001  (a hint never stops the exit)
+        log.exception("exit %s: step details", case.id)
 
 
 def kin(raw) -> dict | None:
@@ -440,7 +545,7 @@ def kin(raw) -> dict | None:
 
 def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str | None, last_day: date,
                 note: str | None = None, reports_to_id: int | None = None, *, confidential: bool = False,
-                notice_pay_days: int = 0, next_of_kin: dict | None = None) -> ExitCase:
+                notice_pay_days: int | None = 0, next_of_kin: dict | None = None) -> ExitCase:
     if kind not in KINDS or kind == "resignation":
         raise _err("kind", "Termination, redundancy, end of contract, absconding, retirement, death, not confirmed or other")
     if confidential and kind not in CONFIDENTIAL_KINDS:
@@ -452,6 +557,8 @@ def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str
     if open_case(db, emp.id):
         raise HTTPException(409, f"{emp.name} already has an exit in progress")
     family = kin(next_of_kin) or (kin(emp.emergency_contact) if kind in ("death", "absconding") else None)
+    if notice_pay_days is None:                            # §79: not given: the law's notice (Jamaica), else none
+        notice_pay_days = law_notice(db, emp, last_day, SETTLEMENT_REASON.get(kind, "other"))[0]
     case = ExitCase(employee_id=emp.id, kind=kind, started_by="hr", reason=(reason or "").strip()[:2000] or None,
                     status="requested", notice_days=notice_for(db, emp), manager_id=emp.reporting_manager_id,
                     created_by=hr.id, confidential=bool(confidential), notice_pay_days=int(notice_pay_days or 0),
@@ -486,6 +593,7 @@ def release(db: Session, case: ExitCase, hr: Employee) -> ExitCase:
     _set_leaving(db, case, hr)
     if case.journey is not None and case.journey.status == "active":
         journeys.add_steps(db, case.journey, exit_kind=case.kind)
+        _after_journey(db, case)
     if case.last_day:
         close_open_requests(db, case.employee, case.last_day, hr.id, "Cancelled at exit (after the last working day)")
     db.commit()
@@ -629,7 +737,50 @@ EXIT_STEPS_77 = [
      "required": False, "help": "Outplacement, counselling and how the redundancy pay is worked out.",
      "config": {"exit_kinds": ["redundancy"]}},
 ]
-EXIT_STEPS += EXIT_STEPS_37 + EXIT_STEPS_69 + EXIT_STEPS_77
+HEALTH_CARD_STEP = "Health card kept or destroyed"
+HOME_SECURITY_STEP = "Cancel or transfer home security and vehicle tracking"
+CHECKLIST_STEP = "Separation checklist signed"
+AFTER_RELEASE = (HOME_SECURITY_STEP,)              # §80: a Security step that waits until the person is told
+# §80 (phase 14): the SOP's items and steps; the same go onto existing exit templates through the phase's migration
+EXIT_STEPS_80 = [
+    {"title": "Collect the building access cards", "owner": "admin", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "Every building's access card or pass; hand them to Security.", "config": {}},
+    {"title": "Collect the company credit card and bank tokens", "owner": "finance", "offset_days": 0,
+     "type": "checklist", "required": False, "help": "Cancel the card; the tokens go back to Finance.", "config": {}},
+    {"title": "Collect the toll pass", "owner": "admin", "offset_days": 0, "type": "checklist", "required": False,
+     "help": "Return it to the highway authority, or transfer it.", "config": {}},
+    {"title": "Collect the name badge", "owner": "admin", "offset_days": 0, "type": "checklist", "required": False,
+     "help": None, "config": {}},
+    {"title": "Collect the parking pass or sticker", "owner": "admin", "offset_days": 0, "type": "checklist",
+     "required": False, "help": "A parking pass from the assets register is listed under Assets to Return.",
+     "config": {}},
+    {"title": "Collect the keys (office, desk or drawer, company vehicle)", "owner": "admin", "offset_days": 0,
+     "type": "checklist", "required": False, "help": None, "config": {}},
+    {"title": "Return the company vehicle", "owner": "admin", "offset_days": 0, "type": "checklist",
+     "required": False, "help": "With its keys and papers; note the mileage and the condition.", "config": {}},
+    {"title": "Uniforms: logos cut off, or uniforms returned", "owner": "stores", "offset_days": 0,
+     "type": "checklist", "required": False, "help": None, "config": {}},
+    {"title": HEALTH_CARD_STEP, "owner": "hr", "offset_days": 0, "type": "checklist", "required": False,
+     "help": "Kept while health cover runs on after the last day (Exit Settings); otherwise destroyed.", "config": {}},
+    {"title": HOME_SECURITY_STEP, "owner": "security", "offset_days": 0, "type": "checklist", "required": False,
+     "help": "Cancel the service, or transfer it to the person's own account when they ask.", "config": {}},
+    {"title": "Redundancy meeting with the manager", "owner": "manager", "offset_days": -30, "type": "checklist",
+     "required": True, "help": "The manager tells the person first; set it on the exit page (Redundancy Meetings).",
+     "config": {"exit_kinds": ["redundancy"]}},
+    {"title": "Redundancy meeting with HR", "owner": "hr", "offset_days": -29, "type": "checklist", "required": True,
+     "help": "After the manager's meeting: the redundancy package and the documents to come.",
+     "config": {"exit_kinds": ["redundancy"]}},
+    {"title": CHECKLIST_STEP, "owner": "hr", "offset_days": 0, "type": "checklist", "required": False,
+     "help": "Exits → the exit → Separation Checklist: the person signs for the items returned.",
+     "config": {"exit_kinds": PERSONAL_KINDS}},
+    {"title": "Final documents e-mailed to the address on file", "owner": "hr", "offset_days": 0,
+     "type": "checklist", "required": False, "help": "As well as posting them (Exits → the exit → E-mail Documents).",
+     "config": {"exit_kinds": ["absconding"]}},
+    {"title": "All-staff notice shown and e-mailed", "owner": "hr", "offset_days": 0, "type": "checklist",
+     "required": False, "help": "Exits → the exit → Show the Notice: the feed and an e-mail to all staff.",
+     "config": {"exit_kinds": ["death"]}},
+]
+EXIT_STEPS += EXIT_STEPS_37 + EXIT_STEPS_69 + EXIT_STEPS_77 + EXIT_STEPS_80
 
 
 # 48 B6: for office sites; a factory keeps the one above (PPE, locker, gate)
@@ -653,8 +804,8 @@ OFFICE_EXIT_STEPS = [
     {"title": "Exit interview offered", "owner": "hr", "offset_days": -3, "type": "checklist", "required": False,
      "help": "The employee fills it in on their exit page (optional; may be anonymous).",
      "config": {"exit_kinds": PERSONAL_KINDS}},
-] + EXIT_STEPS_37 + EXIT_STEPS_69 + EXIT_STEPS_77
-OFFICE_EXIT = "Exit clearance (office / IT)"
+] + EXIT_STEPS_37 + EXIT_STEPS_69 + EXIT_STEPS_77 + EXIT_STEPS_80
+OFFICE_EXIT ="Exit clearance (office / IT)"
 OFFICE_EXIT_FLAG = "journeys.exit_office"
 
 
@@ -721,6 +872,18 @@ def save_interview(db: Session, case: ExitCase, user: Employee, data: dict) -> E
         raise HTTPException(403, "Only the person leaving fills in their exit interview")
     if case.status not in ("requested", "acknowledged", "approved"):
         raise HTTPException(409, f"This exit is {case.status}")
+    from app.services import exit_details
+    form = exit_details.form_for(db, case)                    # §80: HR's form; none: the five ratings
+    if form is not None:
+        main = data.get("main_reason")
+        if main and main not in REASONS:
+            raise HTTPException(422, [{"loc": ["body", "main_reason"], "msg": "Choose a reason", "type": "value_error"}])
+        case.interview = {"form": form, "answers": exit_details.clean_answers(form, data.get("answers")),
+                          "main_reason": main, "would_return": data.get("would_return"),
+                          "comments": (data.get("comments") or "").strip()[:2000] or None,
+                          "anonymous": bool(data.get("anonymous")), "at": datetime.utcnow().isoformat(timespec="seconds")}
+        db.commit()
+        return case
     ratings = {}
     errors = []
     for k in INTERVIEW_RATINGS:
@@ -774,9 +937,11 @@ def interview_summary(db: Session, start: date | None, end: date | None) -> dict
             back[0] += 1
         elif iv.get("would_return") is False:
             back[1] += 1
+    from app.services import exit_details
     return {"responses": len(rows), "reasons": dict(sorted(reasons.items(), key=lambda x: -x[1])),
             "average": {k: round(sums[k] / counts[k], 2) if counts[k] else None for k in INTERVIEW_RATINGS},
-            "would_return": {"yes": back[0], "no": back[1]}}
+            "would_return": {"yes": back[0], "no": back[1]},
+            "sections": exit_details.form_totals([c.interview for c in rows])}            # §80
 
 
 # ─────────────────────────────────────────────────────────────── F&F and letters
@@ -836,14 +1001,17 @@ def letter_context(db: Session, case: ExitCase) -> dict:
             "new_position": "", "effective_date": "", "revised_salary": ""}
 
 
-def publish_letter(db: Session, emp: Employee, kind: str, ctx: dict, by_id: int | None, status: str = "published"):
+def publish_letter(db: Session, emp: Employee, kind: str, ctx: dict, by_id: int | None, status: str = "published",
+                   pdf: bytes | None = None, html: str | None = None):
     """A letter rendered to PDF and published to the person's documents (older versions archived). No commit.
-    §77: status "draft" keeps it for HR only (the labour office notice)."""
+    §77: status "draft" keeps it for HR only (the labour office notice). §80: `pdf` a PDF made elsewhere (a signed
+    copy, a letter with a file added)."""
     from app.models.document import Document
     from app.routers.documents import DOCS_DIR
     from app.services import document_service, filestore, signature_service
-    html = document_service.render_html(kind, ctx)
-    pdf = document_service.html_to_pdf(html)
+    if pdf is None:
+        html = document_service.render_html(kind, ctx)
+        pdf = document_service.html_to_pdf(html)
     version = 1 + max([d.version for d in db.query(Document).filter(Document.employee_id == emp.id,
                                                                      Document.document_type == kind)] or [0])
     for old in db.query(Document).filter(Document.employee_id == emp.id, Document.document_type == kind,
@@ -1008,8 +1176,10 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
         from app.services import exit_extras
         out["resignation_file"] = exit_extras.resignation_letter_view(case)
     if hr:                                                     # §77: the leaving tax statement is India's
-        from app.services import india_compliance, org_scope
-        out["india"] = india_compliance.is_indian(org_scope.entity_of(db, e))
+        from app.services import india_compliance, jamaica_payroll, org_scope
+        ent_e = org_scope.entity_of(db, e)
+        out["india"] = india_compliance.is_indian(ent_e)
+        out["jamaica"] = jamaica_payroll.is_jamaica(ent_e)    # §79: the P45 and the NIS letter
     if hr:                                                     # 69
         from app.services import case_access
         out.update(confidential=bool(case.confidential), hidden=case.hidden,
@@ -1042,6 +1212,8 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
             out["settlement_summary"] = ({"id": s.id, "status": s.status, "currency": s.currency,
                                           "total": s.total if hr_may(viewer, "pay") else None}
                                          if s is not None else None)
+    from app.services import exit_details                      # §80
+    out.update(exit_details.view_extras(db, case, viewer))
     return out
 
 

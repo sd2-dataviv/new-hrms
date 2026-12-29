@@ -1,0 +1,36 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}FIXED ASSET TRANSFER NOTICE{% endblock %}
+{% block subtitle %}<div class="subtitle">To Finance</div>{% endblock %}
+
+{% block content %}
+  <table class="info">
+    <tr><td class="k">Employee</td><td>{{ employee.name }}{% if employee.code %} ({{ employee.code }}){% endif %}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Last working day</td><td>{{ last_working_day }}</td></tr>
+  </table>
+
+  <p><b>Company assets returned</b></p>
+  {% if returned %}
+  <table class="data">
+    <tr><th>Tag</th><th>Item</th><th>Serial</th><th>Condition</th><th>Returned on</th><th>Now</th></tr>
+    {% for a in returned %}
+    <tr><td>{{ a.tag }}</td><td>{{ a.item }}</td><td>{{ a.serial }}</td><td>{{ a.condition }}</td><td>{{ a.returned_on }}</td><td>{{ a.now }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>No company asset was returned during this exit.</p>
+  {% endif %}
+
+  {% if held %}
+  <p><b>Still held (not returned yet)</b></p>
+  <table class="data">
+    <tr><th>Tag</th><th>Item</th><th>Serial</th><th>Status</th></tr>
+    {% for a in held %}
+    <tr><td>{{ a.tag }}</td><td>{{ a.item }}</td><td>{{ a.serial }}</td><td>{{ a.status }}</td></tr>
+    {% endfor %}
+  </table>
+  <p>An asset not returned by the last day is charged in the full and final settlement.</p>
+  {% endif %}
+{% endblock %}

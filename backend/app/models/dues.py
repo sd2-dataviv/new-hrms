@@ -13,9 +13,10 @@ from sqlalchemy.orm import relationship
 
 from app.core.database import Base
 
-DUE_KINDS = ("pf", "esi", "tds", "pt", "lwf", "tds_ns")
+DUE_KINDS = ("pf", "esi", "tds", "pt", "lwf", "tds_ns", "s01")
 DUE_LABELS = {"pf": "PF", "esi": "ESI", "tds": "TDS on salary", "pt": "Professional tax", "lwf": "Labour welfare fund",
-              "tds_ns": "TDS on contractors / fees"}
+              "tds_ns": "TDS on contractors / fees",
+              "s01": "S01 (PAYE, NIS, NHT, Education Tax, HEART)"}        # §79: Jamaica, one a company and month
 
 
 class StatutoryDue(Base):

@@ -161,13 +161,36 @@ def p4_fields(db: Session, app: Application) -> dict:
     names = _names(db, [r.manager_id, r.decided_by]) if r is not None else {}
     return {"prescreen": app.prescreen, "reason_code": app.reason_code, "regret_sent_at": iso(app.regret_sent_at),
             "regret_due_at": iso(app.regret_due_at), "form_submitted_at": iso(app.form_submitted_at),
-            "reserve_rank": app.reserve_rank,
+            "reserve_rank": app.reserve_rank, "selection_call": app.selection_call,
             "shortlist": ({"id": r.id, "manager_name": names.get(r.manager_id), "due_on": r.due_on.isoformat(),
                            "decision": r.decision, "decided_by_name": names.get(r.decided_by),
                            "decided_at": iso(r.decided_at), "reason_code": r.reason_code,
                            "open": r.decision is None and app.stage == "hr_review",
                            "overdue": r.decision is None and app.stage == "hr_review" and date.today() > r.due_on}
                           if r is not None else None)}
+
+
+def record_selection_call(db: Session, user: Employee, app: Application, called_on: date, called_by: int,
+                          feedback: str) -> Application:
+    """§80 D5: HR's call to the selected applicant before the offer: the day, who called, the feedback given."""
+    if app.stage != "selected":
+        raise HTTPException(409, "Record the call once the applicant is selected")
+    if called_on > date.today():
+        raise err("called_on", "Not a day in the future")
+    caller = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == called_by).first()
+    if caller is None or not caller.is_active:
+        raise err("called_by", "Choose who called")
+    text = " ".join((feedback or "").split())[:1000]
+    if len(text) < 3:
+        raise err("feedback", "Say what feedback was given")
+    before = app.selection_call
+    app.selection_call = {"on": called_on.isoformat(), "by": caller.id, "by_name": caller.name, "feedback": text,
+                          "recorded_by": user.id, "recorded_by_name": user.name, "at": iso(datetime.utcnow())}
+    log_action(db, "selection_call_recorded", user.id, {"on": called_on.isoformat(), "by": caller.id,
+                                                         "changed": before is not None},
+               resource_type="application", resource_id=app.id)
+    db.commit()
+    return app
 
 
 def list_applicants(db: Session, user: Employee, q: str | None = None, stage: str | None = None,

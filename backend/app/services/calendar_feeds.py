@@ -191,6 +191,13 @@ def _exit_meetings(db: Session, emp: Employee, first: date, last: date, stamp: d
             for cid, at, minutes, place in exit_playbooks.meetings_for(db, emp, first, last)]
 
 
+def _redundancy_meetings(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
+    """§81: a redundancy's meetings: mine once sent, and the ones I hold."""
+    from app.services import exit_playbooks
+    return [_meeting(uid, title, at, minutes, place, stamp)
+            for uid, title, at, minutes, place in exit_playbooks.redundancy_meetings_for(db, emp, first, last)]
+
+
 def _orientation(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
     """Phase 5: the orientation meetings I host, and my own as a new joiner."""
     from datetime import time
@@ -234,7 +241,8 @@ def ics(db: Session, token: str) -> str:
         events = (_leave(db, [emp], first, last, stamp, team=False) + _holidays(db, emp, first, last, stamp)
                   + _shifts(db, emp, first, last, stamp) + _one_on_ones(db, emp, first, last, stamp)
                   + _interviews(db, emp, first, last, stamp) + _hearings(db, emp, first, last, stamp)
-                  + _exit_meetings(db, emp, first, last, stamp) + _orientation(db, emp, first, last, stamp))
+                  + _exit_meetings(db, emp, first, last, stamp) + _orientation(db, emp, first, last, stamp)
+                  + _redundancy_meetings(db, emp, first, last, stamp))
         name = "My work calendar"
     f.last_used_at = datetime.utcnow()
     db.commit()

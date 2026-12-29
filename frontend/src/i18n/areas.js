@@ -45,4 +45,5 @@ export default [
   'cctv',
   'supplies',
   'vendortask',
+  'disclosures',
 ]

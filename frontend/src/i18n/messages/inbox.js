@@ -29,7 +29,7 @@ export default {
     'inbox.k.help': 'Helpdesk', 'inbox.k.policy': 'Policy', 'inbox.k.document': 'Document', 'inbox.k.profile_change': 'Profile Change',
     'inbox.k.job_change': 'Job Change', 'inbox.k.pay_revision': 'Pay Revision', 'inbox.k.review': 'Review', 'inbox.k.pip': 'PIP',
     'inbox.k.successor_proposed': 'Successor',   // §74
-    'inbox.k.survey': 'Survey', 'inbox.k.course': 'Course', 'inbox.k.feed_report': 'Reported Comment', 'inbox.k.award_nomination': 'Nominate',
+    'inbox.k.survey': 'Survey', 'inbox.k.disclosure': 'Disclosure', 'inbox.k.course': 'Course', 'inbox.k.feed_report': 'Reported Comment', 'inbox.k.award_nomination': 'Nominate',
     'inbox.k.letter_sign': 'Letter to Sign', 'inbox.k.okr_checkin': 'OKR Check-In', 'inbox.k.feedback_request': 'Feedback Asked',
     'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'Faces', 'inbox.k.payroll_draft': 'Payroll', 'inbox.k.login_sheet': 'Login Sheets',
     'inbox.k.incident': 'Incident', 'inbox.k.webhook_failing': 'Webhook', 'inbox.k.access_review': 'Access Review', 'inbox.k.advert': 'Advert', 'inbox.k.shortlist': 'Shortlist',
@@ -66,7 +66,7 @@ export default {
     'inbox.k.help': 'हेल्पडेस्क', 'inbox.k.policy': 'नियम', 'inbox.k.document': 'काग़ज़', 'inbox.k.profile_change': 'प्रोफ़ाइल बदलाव',
     'inbox.k.job_change': 'पद बदलाव', 'inbox.k.pay_revision': 'वेतन बदलाव', 'inbox.k.review': 'रिव्यू', 'inbox.k.pip': 'PIP',
     'inbox.k.successor_proposed': 'उत्तराधिकारी',   // §74
-    'inbox.k.survey': 'सर्वे', 'inbox.k.course': 'कोर्स', 'inbox.k.feed_report': 'शिकायत वाली टिप्पणी', 'inbox.k.award_nomination': 'नाम सुझाएँ',
+    'inbox.k.survey': 'सर्वे', 'inbox.k.disclosure': 'घोषणा', 'inbox.k.course': 'कोर्स', 'inbox.k.feed_report': 'शिकायत वाली टिप्पणी', 'inbox.k.award_nomination': 'नाम सुझाएँ',
     'inbox.k.letter_sign': 'साइन करने का पत्र', 'inbox.k.okr_checkin': 'OKR चेक-इन', 'inbox.k.feedback_request': 'फ़ीडबैक माँगा',
     'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'चेहरे', 'inbox.k.payroll_draft': 'पेरोल', 'inbox.k.login_sheet': 'लॉगिन शीट',
     'inbox.k.incident': 'घटना', 'inbox.k.webhook_failing': 'वेबहुक', 'inbox.k.access_review': 'एक्सेस जाँच', 'inbox.k.advert': 'विज्ञापन मंज़ूरी', 'inbox.k.shortlist': 'शॉर्टलिस्ट',
@@ -101,7 +101,7 @@ export default {
     'inbox.k.travel': 'سفر', 'inbox.k.help': 'الدعم', 'inbox.k.policy': 'سياسة', 'inbox.k.document': 'مستند', 'inbox.k.profile_change': 'تغيير الملف',
     'inbox.k.job_change': 'تغيير الوظيفة', 'inbox.k.pay_revision': 'تعديل الراتب', 'inbox.k.review': 'مراجعة', 'inbox.k.pip': 'خطة تحسين',
     'inbox.k.successor_proposed': 'خليفة',   // §74
-    'inbox.k.survey': 'استبيان', 'inbox.k.course': 'دورة', 'inbox.k.feed_report': 'تعليق مُبلّغ عنه', 'inbox.k.award_nomination': 'ترشيح',
+    'inbox.k.survey': 'استبيان', 'inbox.k.disclosure': 'إفصاح', 'inbox.k.course': 'دورة', 'inbox.k.feed_report': 'تعليق مُبلّغ عنه', 'inbox.k.award_nomination': 'ترشيح',
     'inbox.k.letter_sign': 'خطاب للتوقيع', 'inbox.k.okr_checkin': 'متابعة الأهداف', 'inbox.k.feedback_request': 'طلب ملاحظات',
     'inbox.k.one_on_one': 'اجتماع فردي', 'inbox.k.unmatched_faces': 'وجوه', 'inbox.k.payroll_draft': 'الرواتب', 'inbox.k.login_sheet': 'أوراق الدخول',
     'inbox.k.incident': 'حادثة', 'inbox.k.webhook_failing': 'Webhook', 'inbox.k.access_review': 'مراجعة الصلاحيات', 'inbox.k.advert': 'اعتماد إعلان', 'inbox.k.shortlist': 'القائمة المختصرة',
@@ -138,7 +138,7 @@ export default {
     'inbox.k.travel': 'प्रवास', 'inbox.k.help': 'हेल्पडेस्क', 'inbox.k.policy': 'नियम', 'inbox.k.document': 'कागद',
     'inbox.k.profile_change': 'प्रोफाइल बदल', 'inbox.k.job_change': 'पद बदल', 'inbox.k.pay_revision': 'पगार बदल', 'inbox.k.review': 'आढावा',
     'inbox.k.successor_proposed': 'उत्तराधिकारी',   // §74
-    'inbox.k.pip': 'PIP', 'inbox.k.survey': 'सर्वेक्षण', 'inbox.k.course': 'कोर्स', 'inbox.k.feed_report': 'तक्रार केलेली टिप्पणी',
+    'inbox.k.pip': 'PIP', 'inbox.k.survey': 'सर्वेक्षण', 'inbox.k.disclosure': 'प्रकटीकरण', 'inbox.k.course': 'कोर्स', 'inbox.k.feed_report': 'तक्रार केलेली टिप्पणी',
     'inbox.k.award_nomination': 'नाव सुचवा', 'inbox.k.letter_sign': 'सही करायचे पत्र', 'inbox.k.okr_checkin': 'OKR चेक-इन',
     'inbox.k.feedback_request': 'अभिप्राय मागितला', 'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'चेहरे',
     'inbox.k.payroll_draft': 'पगारपत्रक', 'inbox.k.login_sheet': 'लॉगिन शीट', 'inbox.k.incident': 'घटना', 'inbox.k.webhook_failing': 'वेबहुक',
@@ -179,7 +179,7 @@ export default {
     'inbox.k.exit': 'வேலை விலகல்', 'inbox.k.expense': 'செலவு', 'inbox.k.travel': 'பயணம்', 'inbox.k.help': 'உதவி மையம்', 'inbox.k.policy': 'விதி',
     'inbox.k.document': 'ஆவணம்', 'inbox.k.profile_change': 'சுயவிவர மாற்றம்', 'inbox.k.job_change': 'பணி மாற்றம்',
     'inbox.k.successor_proposed': 'வாரிசு',   // §74
-    'inbox.k.pay_revision': 'சம்பள மாற்றம்', 'inbox.k.review': 'மதிப்பாய்வு', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'கருத்துக்கணிப்பு',
+    'inbox.k.pay_revision': 'சம்பள மாற்றம்', 'inbox.k.review': 'மதிப்பாய்வு', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'கருத்துக்கணிப்பு', 'inbox.k.disclosure': 'வெளிப்படுத்தல்',
     'inbox.k.course': 'பாடம்', 'inbox.k.feed_report': 'புகார் செய்த கருத்து', 'inbox.k.award_nomination': 'பரிந்துரை',
     'inbox.k.letter_sign': 'கையெழுத்திட கடிதம்', 'inbox.k.okr_checkin': 'OKR சரிபார்ப்பு', 'inbox.k.feedback_request': 'கருத்து கேட்கப்பட்டது',
     'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'முகங்கள்', 'inbox.k.payroll_draft': 'சம்பளப் பட்டியல்',
@@ -219,7 +219,7 @@ export default {
     'inbox.k.travel': 'ప్రయాణం', 'inbox.k.help': 'హెల్ప్‌డెస్క్', 'inbox.k.policy': 'నియమం', 'inbox.k.document': 'పత్రం',
     'inbox.k.profile_change': 'ప్రొఫైల్ మార్పు', 'inbox.k.job_change': 'ఉద్యోగ మార్పు', 'inbox.k.pay_revision': 'జీతం మార్పు',
     'inbox.k.successor_proposed': 'వారసుడు',   // §74
-    'inbox.k.review': 'సమీక్ష', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'సర్వే', 'inbox.k.course': 'కోర్సు',
+    'inbox.k.review': 'సమీక్ష', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'సర్వే', 'inbox.k.disclosure': 'వెల్లడి', 'inbox.k.course': 'కోర్సు',
     'inbox.k.feed_report': 'ఫిర్యాదు చేసిన వ్యాఖ్య', 'inbox.k.award_nomination': 'పేరు సూచించండి', 'inbox.k.letter_sign': 'సంతకం చేయాల్సిన లేఖ',
     'inbox.k.okr_checkin': 'OKR చెక్-ఇన్', 'inbox.k.feedback_request': 'అభిప్రాయం అడిగారు', 'inbox.k.one_on_one': '1:1',
     'inbox.k.unmatched_faces': 'ముఖాలు', 'inbox.k.payroll_draft': 'పేరోల్', 'inbox.k.login_sheet': 'లాగిన్ షీట్లు', 'inbox.k.incident': 'సంఘటన',
@@ -258,7 +258,7 @@ export default {
     'inbox.k.travel': 'ಪ್ರಯಾಣ', 'inbox.k.help': 'ಸಹಾಯ ಕೇಂದ್ರ', 'inbox.k.policy': 'ನಿಯಮ', 'inbox.k.document': 'ದಾಖಲೆ',
     'inbox.k.profile_change': 'ಪ್ರೊಫೈಲ್ ಬದಲಾವಣೆ', 'inbox.k.job_change': 'ಹುದ್ದೆ ಬದಲಾವಣೆ', 'inbox.k.pay_revision': 'ಸಂಬಳ ಬದಲಾವಣೆ',
     'inbox.k.successor_proposed': 'ಉತ್ತರಾಧಿಕಾರಿ',   // §74
-    'inbox.k.review': 'ಪರಿಶೀಲನೆ', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'ಸಮೀಕ್ಷೆ', 'inbox.k.course': 'ಕೋರ್ಸ್',
+    'inbox.k.review': 'ಪರಿಶೀಲನೆ', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'ಸಮೀಕ್ಷೆ', 'inbox.k.disclosure': 'ಘೋಷಣೆ', 'inbox.k.course': 'ಕೋರ್ಸ್',
     'inbox.k.feed_report': 'ದೂರು ನೀಡಿದ ಕಾಮೆಂಟ್', 'inbox.k.award_nomination': 'ಹೆಸರು ಸೂಚಿಸಿ', 'inbox.k.letter_sign': 'ಸಹಿ ಮಾಡಬೇಕಾದ ಪತ್ರ',
     'inbox.k.okr_checkin': 'OKR ಚೆಕ್-ಇನ್', 'inbox.k.feedback_request': 'ಅಭಿಪ್ರಾಯ ಕೇಳಲಾಗಿದೆ', 'inbox.k.one_on_one': '1:1',
     'inbox.k.unmatched_faces': 'ಮುಖಗಳು', 'inbox.k.payroll_draft': 'ಪೇರೋಲ್', 'inbox.k.login_sheet': 'ಲಾಗಿನ್ ಶೀಟ್‌ಗಳು', 'inbox.k.incident': 'ಘಟನೆ',
@@ -296,7 +296,7 @@ export default {
     'inbox.k.expense': 'খরচ', 'inbox.k.travel': 'ভ্রমণ', 'inbox.k.help': 'হেল্পডেস্ক', 'inbox.k.policy': 'নিয়ম', 'inbox.k.document': 'কাগজ',
     'inbox.k.profile_change': 'প্রোফাইল পরিবর্তন', 'inbox.k.job_change': 'পদ পরিবর্তন', 'inbox.k.pay_revision': 'বেতন পরিবর্তন',
     'inbox.k.successor_proposed': 'উত্তরসূরি',   // §74
-    'inbox.k.review': 'রিভিউ', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'সমীক্ষা', 'inbox.k.course': 'কোর্স',
+    'inbox.k.review': 'রিভিউ', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'সমীক্ষা', 'inbox.k.disclosure': 'ঘোষণা', 'inbox.k.course': 'কোর্স',
     'inbox.k.feed_report': 'অভিযোগ করা মন্তব্য', 'inbox.k.award_nomination': 'নাম প্রস্তাব', 'inbox.k.letter_sign': 'সই করার চিঠি',
     'inbox.k.okr_checkin': 'OKR চেক-ইন', 'inbox.k.feedback_request': 'মতামত চাওয়া', 'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'মুখ',
     'inbox.k.payroll_draft': 'বেতন তালিকা', 'inbox.k.login_sheet': 'লগইন শিট', 'inbox.k.incident': 'ঘটনা', 'inbox.k.webhook_failing': 'ওয়েবহুক',
@@ -336,7 +336,7 @@ export default {
     'inbox.k.travel': 'യാത്ര', 'inbox.k.help': 'ഹെൽപ്പ്ഡെസ്ക്', 'inbox.k.policy': 'നിയമം', 'inbox.k.document': 'രേഖ',
     'inbox.k.profile_change': 'പ്രൊഫൈൽ മാറ്റം', 'inbox.k.job_change': 'തസ്തിക മാറ്റം', 'inbox.k.pay_revision': 'ശമ്പള മാറ്റം',
     'inbox.k.successor_proposed': 'പിൻഗാമി',   // §74
-    'inbox.k.review': 'അവലോകനം', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'സർവേ', 'inbox.k.course': 'കോഴ്സ്',
+    'inbox.k.review': 'അവലോകനം', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'സർവേ', 'inbox.k.disclosure': 'വെളിപ്പെടുത്തൽ', 'inbox.k.course': 'കോഴ്സ്',
     'inbox.k.feed_report': 'പരാതിപ്പെട്ട കമന്റ്', 'inbox.k.award_nomination': 'പേര് നിർദ്ദേശിക്കുക', 'inbox.k.letter_sign': 'ഒപ്പിടേണ്ട കത്ത്',
     'inbox.k.okr_checkin': 'OKR ചെക്ക്-ഇൻ', 'inbox.k.feedback_request': 'അഭിപ്രായം ചോദിച്ചു', 'inbox.k.one_on_one': '1:1',
     'inbox.k.unmatched_faces': 'മുഖങ്ങൾ', 'inbox.k.payroll_draft': 'ശമ്പളപ്പട്ടിക', 'inbox.k.login_sheet': 'ലോഗിൻ ഷീറ്റുകൾ',
@@ -374,7 +374,7 @@ export default {
     'inbox.k.travel': 'سفر', 'inbox.k.help': 'ہیلپ ڈیسک', 'inbox.k.policy': 'قاعدہ', 'inbox.k.document': 'کاغذ',
     'inbox.k.profile_change': 'پروفائل کی تبدیلی', 'inbox.k.job_change': 'عہدے کی تبدیلی', 'inbox.k.pay_revision': 'تنخواہ کی تبدیلی',
     'inbox.k.successor_proposed': 'جانشین',   // §74
-    'inbox.k.review': 'جائزہ', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'سروے', 'inbox.k.course': 'کورس', 'inbox.k.feed_report': 'شکایت والا تبصرہ',
+    'inbox.k.review': 'جائزہ', 'inbox.k.pip': 'PIP', 'inbox.k.survey': 'سروے', 'inbox.k.disclosure': 'انکشاف', 'inbox.k.course': 'کورس', 'inbox.k.feed_report': 'شکایت والا تبصرہ',
     'inbox.k.award_nomination': 'نام تجویز کریں', 'inbox.k.letter_sign': 'دستخط کا خط', 'inbox.k.okr_checkin': 'OKR چیک اِن',
     'inbox.k.feedback_request': 'رائے مانگی', 'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'چہرے', 'inbox.k.payroll_draft': 'پے رول',
     'inbox.k.login_sheet': 'لاگ اِن شیٹس', 'inbox.k.incident': 'واقعہ', 'inbox.k.webhook_failing': 'ویب ہُک',

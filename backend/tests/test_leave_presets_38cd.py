@@ -24,7 +24,7 @@ from test_timesheets import admin, alice, bob, boss, clock, db, emp, no_llm  # n
 pytestmark = pytest.mark.unit
 
 MON = date(2026, 12, 14)                 # a Monday ahead of the pinned clock (18 Nov 2026)
-PACK = {"IN": "india", "AE": "uae", "SA": "ksa"}
+PACK = {"IN": "india", "AE": "uae", "SA": "ksa", "JM": "jamaica"}
 
 
 def entity(db, country, name=None, default=True):
@@ -64,7 +64,7 @@ def test_each_preset_has_its_statutory_rules(db):
     got = {p["key"]: p for p in leave_presets.listing(db)["presets"]}
     assert set(got) == {"maternity_in", "paternity_in", "bereave_in", "maternity_ae", "paternity_ae",
                         "bereave_spouse_ae", "bereave_family_ae", "maternity_sa", "paternity_sa", "bereave_sa",
-                        "marriage_sa", "hajj_sa"}
+                        "marriage_sa", "hajj_sa", "maternity_jm"}
     rule = lambda k, *f: tuple(got[k].get(x) for x in f)  # noqa: E731
     assert rule("maternity_in", "days", "day_basis", "gender", "event", "worked_days_12m", "reduced_days") == \
            (182, "calendar", "female", "delivery", 80, 84)
@@ -75,6 +75,8 @@ def test_each_preset_has_its_statutory_rules(db):
     assert [got[k]["days"] for k in ("bereave_in", "bereave_spouse_ae", "bereave_family_ae", "bereave_sa")] == [3, 5, 3, 5]
     assert rule("marriage_sa", "days", "event") == (5, "marriage")
     assert rule("hajj_sa", "days", "times_per_service", "min_service_days", "needs_hr") == (15, 1, 730, True)
+    assert rule("maternity_jm", "days", "pay", "pay_tiers", "min_service_days") == \
+           (84, "unpaid", [{"days": 56, "share": 1}], 364)                 # §79: 12 weeks, 8 paid
     for p in got.values():
         assert p["note"] and len(p["names"]) == 10 and p["over_balance"] == "refuse" and p["added"] == []
 

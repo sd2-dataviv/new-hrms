@@ -249,6 +249,10 @@ def prorated(db: Session, employee_id: int, year: int, days: float) -> float:
 
 
 def _full_year_days(db: Session, employee_id: int, kind: str, year: int) -> float:
+    if kind == "sick":                                     # §79: Jamaica's sick leave is the entity's rule
+        days = _jamaica_days(db, employee_id, kind, year)
+        if days is not None:
+            return days
     if kind != "earned":
         return leave_types.days_of(db, kind)
     from app.models.employee import Employee
@@ -259,11 +263,28 @@ def _full_year_days(db: Session, employee_id: int, kind: str, year: int) -> floa
     emp = db.get(Employee, employee_id)
     ent = org_scope.entity_of(db, emp) if emp is not None else None
     if not gulf_payroll.is_gulf(ent):
-        return leave_types.days_of(db, kind)
+        days = _jamaica_days(db, employee_id, kind, year)
+        return leave_types.days_of(db, kind) if days is None else days
     rules = india_compliance.rules_of(ent)
     join = india_compliance.to_date(emp.join_date)
     long = join is not None and (date(year, 1, 1) - join).days >= 5 * 365
     return float(rules["annual_leave_days_after_5y"] if long else rules["annual_leave_days"])
+
+
+def _jamaica_days(db: Session, employee_id: int, kind: str, year: int) -> float | None:
+    """§79: a Jamaican entity's vacation (more after 10 years' service at the start of the year) and sick days."""
+    from app.models.employee import Employee
+    from app.services import india_compliance, jamaica_payroll, org_scope
+    emp = db.get(Employee, employee_id)
+    ent = org_scope.entity_of(db, emp) if emp is not None else None
+    if not jamaica_payroll.is_jamaica(ent):
+        return None
+    rules = india_compliance.rules_of(ent)
+    if kind == "sick":
+        return float(rules.get("sick_leave_days") or 0)
+    join = india_compliance.to_date(emp.join_date)
+    long = join is not None and jamaica_payroll.service_years(join, date(year, 1, 1)) >= 10
+    return float(rules["annual_leave_days_after_10y"] if long else rules["annual_leave_days"])
 
 
 def carry_caps(db: Session | None = None) -> dict[str, float]:

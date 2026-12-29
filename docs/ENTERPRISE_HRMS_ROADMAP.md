@@ -10571,3 +10571,141 @@ Nothing changes for a company until HR uses it; the audit chain and the "sent" r
   desktop, 6 phone).
 - **Left open:** a restricted exit's letters are still listed under the person's Documents for other HR; whether the
   video gateway's address and sign-in belong on HR's Face Models tab or in the System Console (owner's call).
+
+## 79. Phase 13: the Jamaica country pack: as built (2026-12-29)
+
+Plan, decisions and checks: `docs/plans/2026-12-29-p13-jamaica-country-pack.md`; requirement
+`docs/requirements/jamaica-country-pack.md` (J1-J11, 18 criteria); ADR 0021 (a third pack, its statutory lines in the
+payslip's `social_items`). Owner, 2026-12-29: the SOPs' Jamaica points are in scope now (they were reference only
+since §66); "monthly only, plan and build the Jamaica country pack"; "build whatever is required in the shared
+files". Built from `main` f1d5d2d; alembic `a43aaf4edc5b` after `f9e35230ae45` (the person's TRN and NIS number,
+sealed). Every figure is seeded from public sources (2026-12-29) and kept as entity rules for the client's adviser to
+confirm; nothing changes for Indian or Gulf companies.
+- **Company:** country Jamaica (JMD, America/Jamaica, Saturday-Sunday, pack `jamaica`); registrations TRN (9 digits),
+  NIS and NHT employer numbers, HEART, Companies Office; the Jamaica Rules card (statutory rates and ceiling, PAYE
+  rates and dated thresholds, the pension plan, the dated minimum wage, leave days, notice and redundancy tiers, the
+  Sunday-to-Monday holiday rule, breach hours). New Jamaican entities' shifts pay overtime at 1.5 and holidays at 2.
+- **Payroll (ADR 0021):** NIS 3 % + 3 % up to a twelfth of J$5,000,000, NHT 2 % + 3 %, Education Tax 2.25 % + 3.5 % on
+  gross less NIS and pension, HEART 3 % (employer), the company pension plan (from joining or from confirmation;
+  off statutory income up to 20 %), PAYE per pay period at 25 % / 30 % over a twelfth of the threshold in force
+  (J$1,902,360 from 1 Apr 2026, J$2,003,496 announced from 1 Apr 2027). No HRA; the employer's lines also go to
+  `employer_items` (the payslip's employer contributions); `tds` stays India's. Warnings for a missing TRN or NIS
+  number and for pay under the national minimum (J$17,000 a 40-hour week from 1 Jul 2026).
+- **People:** TRN and NIS number on the statutory form, the bulk import and the join link (a Jamaican hire: account
+  and bank / branch code, TRN, NIS number; a photo ID by default), masked with the logged Show; one person per TRN;
+  vault kinds TRN card, NIS card, birth and marriage certificates, motor vehicle documents, the previous P45.
+- **Leave and holidays:** vacation 10 days (an editable 10-year figure), sick 10 days, leavers' vacation by days
+  worked (1 per 22), a day's pay at month x 12 / 260; the Maternity Leave (Jamaica) preset (84 days, 56 paid, after 52
+  weeks); Holidays → Load Jamaican Holidays (the ten days, Easter-based ones worked out, Sunday to Monday; once).
+- **Exits:** the Jamaican F&F has no gratuity or end-of-service; redundancy pay after 104 weeks' service by the ETRP
+  Act tiers (2 weeks a year to 10 years, then 3) with its working, none for misconduct; notice pay in lieu by the
+  service table (2 / 4 / 6 / 8 / 12 weeks) when the field is left blank, at a week's wage; the employee's notice 2
+  weeks; retirement ages by gender per company (Exit Settings). Letters: the labour notice to the Ministry of Labour
+  and Social Security with the redundancy working and a job description synopsis (pay HR only); the retirement
+  statement with NIS and the pension plan; the P45 in place of India's leaving tax statement; an NIS Contribution
+  Letter for a retiree.
+- **Returns:** Compliance → Monthly Files → Jamaica Returns: the S01 for a month (masked on screen, full in the logged
+  Excel / CSV; HEART not due under J$14,444 of payroll), the S02 for a year, Make P24s (one PDF per person in My
+  Documents; a re-run replaces that year's only). Statutory Dues: an S01 due on the 14th, in JMD; March shows the S02
+  and P24 due 31 March.
+- **Bank and privacy:** JMD salaries through payment batches with the account and bank / branch code (no IFSC);
+  layouts NCB, JN, Scotiabank and a generic Jamaica ACH; RazorpayX refused for Jamaica. The breach log names the
+  regulator per country (Information Commissioner for Jamaica) and counts the 72 hours to the report.
+- **Shared files touched:** `models/org.py`, `routers/org.py`, `routers/compliance.py`, `routers/documents.py`,
+  `services/payroll_service.py`, `services/payouts.py`, `services/bank_files.py`, `services/preboarding.py`,
+  `services/hiring.py`, `services/bulk_import.py`, `services/leave_policy.py`, `services/exits.py`,
+  `services/statutory_dues.py`, `services/privacy.py`, `core/access_areas.py` (`/api/jamaica`; the P24 preview is a
+  file), `main.py`, `ai/app_notes.json`; frontend `Organisation`, `Compliance`, `Payroll`, `Exits`, `JoinLink`,
+  `PrivacyAdmin`, `EmployeeDetail`, `Documents`, `StatutoryDetails`, `StatutoryDues`, `HolidaysModal`.
+- **Checks:** unit 3273 passed, 32 skipped, 2 failed (`test_leave_register_43a`, `test_rehire`: they fail the same way
+  on `main` on 29 December, a year-end date trap); PostgreSQL 32 passed (`test_jamaica_pg.py` 3); vite build (main
+  script 1,038,316 bytes), i18n, contrast and the app map pass; e2e on a fresh 5205 stack: `jamaica_pack.spec.js` 5
+  desktop + 1 phone (twice), 73 related desktop specs passed (compliance, dues, exits, Gulf, joiners, presets,
+  offboarding, organisation, payouts, payroll run, preboarding, privacy, §77, vault); screens checked at 1440 and 390 px.
+- **Left open (client's adviser):** cumulative PAYE and the previous employer's P45; age rules over 65; the 10-year
+  vacation figure; overtime rates; the weekend substitution of holidays; the redundancy 10th-year boundary and wage
+  base; TAJ upload formats; the banks' own file specifications; weekly or fortnightly pay (its own phase).
+
+## 80. Phase 14: the SOP details left after phase 13: as built (2026-12-29)
+
+Plan and checks: `docs/plans/2026-12-29-p14-sop-details.md`; requirement `docs/requirements/sop-details-after-p12.md`
+(D1-D16, 17 criteria) plus D0 and D17 found while planning. Owner, 2026-12-29: "We need to build all the
+requirements mentioned in the 4 shared PDF files"; "commit and push and start building phase 14". Built on
+`feat/sop-details-p14`, stacked on §79 (`096ec0a`); alembic `70edb1219965` after `a43aaf4edc5b`. Other companies keep
+today's behaviour except the rating sheet's default (D0, the SOP's own list) and the new default exit steps.
+- **Recruitment:** the rating sheet's default is the SOP's 12 traits and bands (sheets started or signed keep theirs;
+  a saved list wins); named posting channels (Hiring Settings; newspaper, job board, intranet, other; a run in days,
+  7 for the SOP; several per vacancy, each with its own tracked link; campaign and source reports count them by name);
+  interview follow-ups (the panel's reply-by time, 2 days before, with a reminder and "Not Confirmed"; the candidate,
+  1 day before; the application form due the next day; scheduling inside the notice warns and needs a reason,
+  logged); "Would you hire?" as yes / no or four levels; the regret-letter signatory with their own saved signature
+  (someone in HR); Record the Call on a selected application.
+- **Onboarding:** the join link also goes by e-mail (the joining date and the documents still owed, in the joiner's
+  language); yearly disclosures (forms with yes / no, text and table questions, templates for related-party and
+  connected-party disclosures, audiences everyone / grade level and above / named people, on joining, yearly on a
+  date or the first business day of a month, Ask Now; My Space → Disclosures in 10 languages with reminders; answers
+  final once sent; HR sees rounds and answers only with the new Disclosures area; 7-year retention; My Data);
+  grade levels (Pay Grades → Level; journey steps "Grade Level and Above"); Parking pass and Workspace asset categories.
+- **Pay:** a Cash Shortage deduction kind (monthly, the inputs sheet, the F&F; a note is needed).
+- **Offboarding:** the pension administrator's exit notice (member-exit type from the kind, plan and policy numbers,
+  HR-only) and a "statement received" step due 5 working days later; the exit interview form HR sets (the SOP's six
+  sections built in; saved interviews keep their form); the separation checklist the person signs by e-sign (filed
+  to the case and their documents); the SOP's items as default exit steps (access cards, credit card and tokens, toll
+  pass, badge, parking pass, keys, vehicle, uniforms, health card kept or destroyed, home security and tracking);
+  a redundancy's two meetings (the manager's, then HR's, with e-mailed invites) and the counselling information shared
+  on approval; an absence alert needs the manager's and the next of kin's confirmation before the exit starts; final
+  documents by e-mail; a death's all-staff notice e-mailed when shown; a death's F&F split among the nominees by share
+  (Compliance's F&F card lists the split); the fixed asset notice for Finance. Restricted exits (§78) keep all of it
+  to the named HR, the Agreements list and counts included.
+- **Found while testing:** the inputs sheet wrote values under the wrong deduction column once Cash Shortage was added
+  (fixed); four new specs waited on the save or on a hidden radio (fixed in the specs).
+- **Checks:** unit 3317 passed, 37 skipped; 4 failed in the full run: `test_monthly_inputs` (fixed, its file then 16
+  passed), `test_leave_register_43a` and `test_rehire` (the year-end date trap, same on `main`),
+  `test_sweep_leaves::test_l33_a_stale_edit_gets_412` (the known flaky one; passes alone). PostgreSQL:
+  `test_p14_pg.py` 5 passed (old exit templates get the steps once; down and up). Vite build (main script 1,042,337
+  bytes), i18n, contrast, app map (96 pages). E2E on a fresh 5205 stack: the three `p14_*` specs 16 desktop + 1 phone,
+  with 21 related older specs: 115 passed, `hiring.spec.js:297` (agency link, a fresh-stack data failure) and
+  `compliance.spec.js:84` (a changed message, fixed and passed again with `payroll_run`); screens at 1440 and 390 px.
+- **Left open:** a regret-letter signatory outside HR (an SVP) can't save a signature today; redundancy meetings are
+  e-mailed invites, not in the calendar feed; the exit kind's name on My Exit stays English (as on `main`); the SOP
+  form's questions stay English (the screen is translated). Setup on the client's company: advert approval, a 48-hour
+  interview notice, "Would you hire?" yes / no, the Sunday Gleaner and caribbeanjobs.com channels, the regret
+  signatory, probation 90 days with a 14-day reminder, the onboarding hand-offs by grade level, the payroll new-hire
+  check, the disclosure forms, the SOP exit interview form and the counselling text.
+
+## 81. Phase 15: the client gaps left after phase 14: as built (2026-12-29)
+
+Plan: `docs/plans/2026-12-29-p15-client-gaps.md`. Owner, 2026-12-29: "we have to fullfill client requirements to use
+our application". No migration; stacked on §80 (`dc42c1e`).
+- **Regret letters:** the signatory may be anyone working here (an SVP); they are told, and save their own drawn
+  signature in My Profile (a card only they see, 10 languages); HR's own signatory still saves it in Hiring Settings.
+- **Calendar:** a redundancy's meetings in "My calendar": the person's once sent, and the meetings the manager and HR
+  hold.
+- **My Exit:** the exit's kind in the person's language.
+- **Client questions:** `docs/client-questions-2026-12-29.md` (33 questions for the client's HR, IT and Finance: the
+  CCTV detection, SV University, the salary banks, their other systems, the Jamaican payroll adviser's answers, their
+  procedures and the settings to make).
+- **Checks:** unit 3322 passed, 37 skipped, 2 failed (`test_leave_register_43a`, `test_rehire`: the year-end date
+  trap, same on `main`); vite build (main script 1,043,429 bytes), i18n, contrast, app map; e2e on 5205:
+  `p15_client_gaps.spec.js` with `p14_recruitment`, `p14_offboarding`, `exits`, `offboarding_69`: 22 passed; My Profile
+  looked at in 1440 and 390 px.
+- **Still open:** what the client's answers unblock (the CCTV detection model, LMS enrolment and sign-in, a direct bank
+  link, connectors, the adviser's figures); the SOP exit interview statements stay English (the client works in
+  English).
+
+## 82. Phase 16: the client's SOP settings in one command: as built (2026-12-29)
+
+Plan: `docs/plans/2026-12-29-p16-sop-settings.md`. Owner, 2026-12-29: "jo set karna hai wo sab karo" (the client
+questions the SOPs answer). No migration; stacked on §81 (`f0fad39`).
+- **The command:** `backend/scripts/sop_settings.py` (logic in `services/sop_settings.py`): a dry run lists each
+  change; `--apply --by <full-HR email>` saves and audits each area (`sop_settings_applied`); a second run changes
+  nothing. Values are set; HR's own forms, channels, steps and policy fields are kept.
+- **What it sets:** hiring (advert approval, 48 hours' notice, Yes / No hire question, 3 days to answer an offer,
+  Sunday Gleaner and caribbeanjobs.com), probation (90 days, check-ins 30 and 60, reminder 14 days before), the
+  onboarding template "Staff (Onboarding SOP)" (ID card from The ID Man, business cards from Paperboy Ja., the
+  Sagicor Property pass and the SOP's other steps), retirement 65 / 60, the SOP exit interview form, and the two
+  yearly disclosures (related-party on; connected-party off until the client names who fills it in).
+- **Also:** Jamaica's probation default (90, 90, 14) in `COUNTRY_DEFAULTS`; the disclosure templates come from
+  `/disclosures/meta` (one copy for HR's editor and the command).
+- **Still open:** steps by grade, the counselling text, the regret signatory and the connected-party audience wait
+  for the client's answers (questions 29, 31-33).

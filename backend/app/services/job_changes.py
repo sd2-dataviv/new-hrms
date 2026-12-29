@@ -961,7 +961,7 @@ def options(db: Session, viewer: Employee) -> dict:
 
 def grade_view(g: PayGrade, used: int | None = None) -> dict:
     return {"id": g.id, "name": g.name, "entity_id": g.entity_id, "currency": g.currency, "min_pay": g.min_pay,
-            "mid_pay": g.mid_pay, "max_pay": g.max_pay, "is_active": g.is_active,
+            "mid_pay": g.mid_pay, "max_pay": g.max_pay, "is_active": g.is_active, "level": g.level,
             **({"people": used} if used is not None else {})}
 
 
@@ -1002,6 +1002,11 @@ def save_grade(db: Session, hr: Employee, data: dict, g: PayGrade | None = None)
     g.min_pay, g.mid_pay, g.max_pay = vals["min_pay"], vals["mid_pay"], vals["max_pay"]
     if "is_active" in data and data["is_active"] is not None:
         g.is_active = bool(data["is_active"])
+    if "level" in data:                                    # §80: blank clears it
+        lv = data["level"]
+        if lv is not None and (isinstance(lv, bool) or not isinstance(lv, int) or not 0 <= lv <= 99):
+            raise _err("level", "A level from 0 to 99")
+        g.level = lv
     db.commit()
     from app.services.audit_service import log_action
     log_action(db, "pay_grade_saved", hr.id, {"grade_id": g.id, "name": g.name, **vals, "currency": cur},

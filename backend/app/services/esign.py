@@ -1178,6 +1178,13 @@ def _complete(db: Session, r: SignRequest, base: str) -> None:
     _deliver(db, r, pdf, base)
     from app.services import signer_forms
     signer_forms.on_complete(db, r)                              # Phase 5: a joiner's form is done
+    from app.services import exit_details
+    try:
+        exit_details.on_signed(db, r)                            # §80: a separation checklist is filed on the exit
+    except Exception:  # noqa: BLE001  (the signature stands; HR has the copy under Agreements)
+        db.rollback()
+        import logging
+        logging.getLogger(__name__).exception("separation checklist %s", r.id)
 
 
 def _deliver(db: Session, r: SignRequest, pdf: bytes, base: str) -> None:

@@ -69,7 +69,8 @@ class ExitCase(Base):
     notice_pay_days    = Column(Integer, nullable=False, default=0)                 # paid in lieu of notice (F&F)
     meeting            = Column(JSON, nullable=True)                                # {at, minutes, place, note, sent_at}
     resignation_file   = Column(JSON, nullable=True)                                # §77: {stored, name, type, size, by, at}
-    created_by         = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    meetings           = Column(JSON, nullable=True)                                # §80: redundancy {manager: {...}, hr: {...}}
+    created_by        = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at         = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at         = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -96,6 +97,7 @@ class ExitAlert(Base):
     status       = Column(String(10), nullable=False, default="open", index=True)   # open / closed / started
     close_reason = Column(String(300), nullable=True)
     exit_id      = Column(Integer, ForeignKey("exit_cases.id", ondelete="SET NULL"), nullable=True)
+    confirmations = Column(JSON, nullable=True)                                     # §80: {manager: {...}, kin: {...}}
     created_at   = Column(DateTime, nullable=False, default=datetime.utcnow)
     closed_at    = Column(DateTime, nullable=True)
     closed_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)

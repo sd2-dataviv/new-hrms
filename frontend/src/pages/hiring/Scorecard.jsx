@@ -240,7 +240,8 @@ function Form({ data, readOnly }) {
   const byName = Object.fromEntries((sc?.ratings || []).map((r) => [r.criterion.toLowerCase(), r]))
   const [rows, setRows] = useState(() => data.criteria.map((c) => ({ criterion: c, score: byName[c.toLowerCase()]?.score ?? null, note: byName[c.toLowerCase()]?.note || '' })))
   const [overall, setOverall] = useState(sc?.overall ?? null)
-  const [rec, setRec] = useState(sc?.recommendation || '')
+  const allowed = data.recommendations || Object.keys(RECS)              // §80 D3: yes / no, or the four levels
+  const [rec, setRec] = useState(allowed.includes(sc?.recommendation) ? sc.recommendation : '')
   const [note, setNote] = useState(sc?.note || '')
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
@@ -294,8 +295,8 @@ function Form({ data, readOnly }) {
         </div>
         <fieldset disabled={readOnly}>
           <legend className="label label-req">Recommendation</legend>
-          <div className="flex flex-wrap gap-1.5" data-testid="scorecard-recommendation">
-            {Object.entries(RECS).map(([k, [l]]) => (
+          <div className="flex flex-wrap gap-1.5" data-testid="scorecard-recommendation" data-choices={allowed.join(' ')}>
+            {Object.entries(RECS).filter(([k]) => allowed.includes(k)).map(([k, [l]]) => (
               <label key={k} className={`flex items-center gap-1.5 rounded-md border px-2.5 min-h-10 text-sm cursor-pointer ${rec === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
                 <input type="radio" name="sc-rec" value={k} checked={rec === k} onChange={() => { setRec(k); setErrs((x) => ({ ...x, recommendation: '' })) }} {...invalidProps('sc-rec', errs.recommendation)} /> {l}
               </label>

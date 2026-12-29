@@ -607,6 +607,13 @@ def set_post_hidden(db: Session, hr: Employee, pid: int, hidden: bool, reason: s
     _audit(db, "feed_post_hidden" if hidden else "feed_post_unhidden", hr.id,
            {"post_id": p.id, "kind": p.kind, "author_id": p.author_id, "text": (p.text or "")[:200],
             "reason": (reason or "").strip()[:300] or None}, "feed_post", p.id, request)
+    if not hidden and p.subject_id:                     # §80: a death's notice shown goes to all staff by e-mail
+        from app.services import exit_playbooks
+        try:
+            exit_playbooks.notice_shown(db, p, hr, request)
+        except Exception:  # noqa: BLE001  (the post is shown; HR can send it again from the exit)
+            db.rollback()
+            log.exception("feed post %s: death notice e-mail", p.id)
     return p
 
 

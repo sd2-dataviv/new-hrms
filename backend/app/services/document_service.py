@@ -70,6 +70,11 @@ TEMPLATE_MAP = {
     "labour_office_notice":           "labour_office_notice.html",         # §77: redundancy (HR files it)
     "retirement_statement":           "retirement_statement.html",         # §77: what a retiree receives
     "leaving_tax_statement":          "leaving_tax_statement.html",        # §77: India, the year to the last day
+    "p45":                            "p45.html",                          # §79: Jamaica, the year to the last day
+    "nis_contribution_letter":        "nis_contribution_letter.html",      # §79: Jamaica, a retiree's NIS by year
+    "pension_exit_notice":            "pension_exit_notice.html",          # §80: to the pension administrator
+    "fixed_asset_notice":             "fixed_asset_notice.html",           # §80: the assets returned, for Finance
+    "counselling_information":        "counselling_information.html",      # §80: a redundancy's support information
 }
 
 

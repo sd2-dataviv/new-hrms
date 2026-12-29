@@ -226,23 +226,23 @@ def _breach(db: Session, bid: int) -> DataBreach:
 @router.get("/breaches")
 def breaches(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     rows = db.query(DataBreach).order_by(DataBreach.found_at.desc()).limit(1000).all()
-    return [svc.breach_view(b) for b in rows]
+    return [svc.breach_view(b, db) for b in rows]
 
 
 @router.post("/breaches", status_code=201)
 def create_breach(body: BreachIn, db: Session = Depends(get_db), current_user: Employee = Depends(require_privacy_hr)):
-    return svc.breach_view(svc.save_breach(db, current_user, body.model_dump(exclude_unset=True)))
+    return svc.breach_view(svc.save_breach(db, current_user, body.model_dump(exclude_unset=True)), db)
 
 
 @router.get("/breaches/{bid}")
 def breach(bid: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
-    return svc.breach_view(_breach(db, bid))
+    return svc.breach_view(_breach(db, bid), db)
 
 
 @router.put("/breaches/{bid}")
 def update_breach(bid: int, body: BreachIn, db: Session = Depends(get_db),
                   current_user: Employee = Depends(require_privacy_hr)):
-    return svc.breach_view(svc.save_breach(db, current_user, body.model_dump(exclude_unset=True), _breach(db, bid)))
+    return svc.breach_view(svc.save_breach(db, current_user, body.model_dump(exclude_unset=True), _breach(db, bid)), db)
 
 
 # ─────────────────────────────────────────────────────────────── §77: the request register

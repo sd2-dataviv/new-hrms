@@ -381,3 +381,76 @@ The smaller SOP items after phases 1-10. Run `bash scripts/tester_stack.sh statu
   back to Through the HRMS after testing.
 - Browser specs: `frontend/e2e/p12_approval_routes.spec.js`, `p12_case_access.spec.js`, `p12_performance_reports.spec.js`,
   `p12_bank_campaigns.spec.js`, `p12_live_video.spec.js` (each puts back what it changes).
+
+## §79 Phase 13 Jamaica Country Pack (branch `feat/jamaica-pack`; roadmap §79)
+
+Every figure is seeded from public sources and is to be confirmed by the client's adviser; a value that differs from
+your own reading of Jamaican law is a question for the owner, not a bug, unless the screen ignores the rule.
+- **Company:** Organisation → New Entity → Country Jamaica: JMD, America/Jamaica, Saturday-Sunday; Registrations (TRN
+  9 digits, NIS / NHT employer numbers, HEART, Companies Office) and the Jamaica Rules card (statutory rates, PAYE
+  thresholds by date, pension plan, minimum wage by date, leave, notice and redundancy tiers, holidays, breach hours).
+- **People:** an employee's Statutory Details shows TRN and NIS Number for a Jamaican company, masked with Show
+  (logged). Payroll warns when either is missing. A joiner at a Jamaican site gives the bank account (no IFSC / IBAN),
+  the TRN and the NIS number on the join link.
+- **Payslip:** NIS, NHT, Education Tax and PAYE are deductions; the employer's NIS, NHT, Education Tax and HEART show
+  under the employer's contributions; no HRA; amounts in JMD. Pay below the national minimum (J$17,000 a 40-hour week
+  from 1 Jul 2026) is warned.
+- **Returns:** Compliance → Monthly Files → Jamaica Returns: the S01 for a month (masked IDs on screen, full ones in
+  the Excel / CSV download, logged), the S02 for a year, Make P24s (each person finds their own under My Documents).
+  Statutory Dues lists the S01, due on the 14th.
+- **Holidays:** Attendance → Holidays → Load Jamaican Holidays for a Jamaican site (a second load adds nothing).
+  Leave: Leave Types → presets → Maternity Leave (Jamaica): 12 weeks, 8 paid.
+- **Exits:** a Jamaican redundancy's F&F has redundancy pay after 104 weeks' service with its working, and notice pay
+  by the service table when the notice field is left blank; no gratuity or end-of-service. Letters: the labour notice
+  goes to the Ministry of Labour and Social Security; P45 in place of India's leaving tax statement; an NIS
+  Contribution Letter on a retirement. Exit Settings → Retirement Age by Gender.
+- **Bank file:** Payroll → Payouts: a Jamaican company's bank account takes the bank and branch code (e.g. 077035);
+  layouts NCB, JN, Scotiabank and Jamaica ACH; RazorpayX is refused (India only).
+- **Privacy:** the breach log names the regulator (Information Commissioner for Jamaica) and the 72-hour report time.
+- Browser spec: `frontend/e2e/jamaica_pack.spec.js` (own company, site and people, made inactive afterwards).
+
+## §80 Phase 14 SOP Details (branch `feat/sop-details-p14`; roadmap §80)
+
+The client's Recruitment, Onboarding and Offboarding SOPs, line by line. Settings that differ from the SOP on your
+company are a setup question, not a bug (the client's values are listed under Setup in the roadmap's §80).
+- **Hiring:** Hiring Settings → Posting Channels (add "Sunday Gleaner", newspaper, 7 days), Follow-Ups (panel reply
+  2 days before, candidate 1 day before, form due next day), "Would You Hire?" (Yes / No or four levels), Regret
+  Letters (the signatory saves their own drawn signature). A vacancy's Post dialog lists the named channels; each
+  post runs its days and has its own apply link. Scheduling inside the notice warns and needs a reason. The rating
+  sheet's default is the SOP's 12 traits and bands (sheets already signed keep theirs). A selected applicant: Record
+  the Call.
+- **Onboarding:** the join link also goes by e-mail (joining date and documents). Disclosures (HR: Disclosures admin
+  page; new form from the Related-Party or Connected-Party template; who, when, Ask Now) and My Space → Disclosures
+  (the person answers; reminders until done). Only HR with the Disclosures area sees answers (a payroll or assistant
+  HR user is refused: expected). Pay Grades → Level; a journey step can be "Grade Level and Above". Assets: Parking
+  pass and Workspace categories.
+- **Pay:** Compliance → Loans & Deductions: kind Cash Shortage (a note is needed); the monthly inputs sheet has a Cash
+  Shortage column.
+- **Exits:** Exit Settings → the SOP's exit interview form, the counselling text or file, the pension statement days.
+  On an exit: Pension Notice (type, plan), Separation Checklist (the person signs it by e-sign), Fixed Asset Notice,
+  E-mail Documents (absconding), Show the Notice (death: feed and e-mail to all staff), Split Among Nominees (death
+  F&F). A redundancy has two meetings: HR's can't be set before the manager's (expected). An absence alert needs the
+  manager's and the next of kin's confirmation before Start Exit. New default exit steps (badge, toll pass, keys,
+  vehicle, uniforms, health card, home security and tracking).
+- Browser specs: `frontend/e2e/p14_recruitment.spec.js`, `p14_onboarding.spec.js`, `p14_offboarding.spec.js` (each puts
+  back the settings it changes).
+
+## §81 Phase 15 Client Gaps (branch `feat/p15-client-gaps`; roadmap §81)
+
+- **Regret letters signed by someone outside HR:** Hiring Settings → Regret Letters → Signed By now lists everyone.
+  The person named gets a notice; in My Profile the card "My Signature for Regret Letters" lets them draw and save it
+  (others see no card). Letters then carry their name, title and signature.
+- **Calendar:** My Profile → Calendar → My calendar link: a redundancy's meetings show for the person once the invite
+  is sent, and for the manager and HR who hold them.
+- **My Exit:** the exit's kind (Redundancy, Retirement, …) is in the person's language.
+- Browser spec: `frontend/e2e/p15_client_gaps.spec.js` (puts the signatory back).
+- Client questions to forward: `docs/client-questions-2026-12-29.md`.
+
+## §82 Phase 16 SOP Settings (branch `feat/p16-sop-settings`; roadmap §82)
+
+- Nothing new on the screens. The command `python backend/scripts/sop_settings.py` (dry run) and `--apply --by
+  <full-HR email>` set the client's SOP settings; after it, check: Hiring Settings (advert approval on, 48 hours,
+  Yes / No, the two channels), Probation (90 days, reminder 14 days before), Onboarding templates ("Staff (Onboarding
+  SOP)"), Exit Settings (65 / 60, the six-section interview form), Disclosures (the related-party form on, the
+  connected-party form off). Running it twice changes nothing.
+- Disclosures → New Form still offers the two SOP forms (now from the API).

@@ -1,9 +1,46 @@
 {% extends "_base_letter.html" %}
 
-{% block title %}NOTICE OF RETRENCHMENT{% endblock %}
+{% block title %}{% if jamaica %}NOTICE OF REDUNDANCY{% else %}NOTICE OF RETRENCHMENT{% endif %}{% endblock %}
 {% block subtitle %}Ref: {{ ref_no }}{% endblock %}
 
 {% block content %}
+{% if jamaica %}
+  {% set r = redundancy or {} %}
+  <p>To<br>The Permanent Secretary<br>Ministry of Labour and Social Security<br>Kingston</p>
+
+  <p>We give notice, under the Employment (Termination and Redundancy Payments) Act, that the employment of the
+     person below ends by reason of redundancy.</p>
+
+  <table class="info">
+    <tr><td class="k">Employer</td><td>{{ company.name }}{% if employer_trn %} (TRN {{ employer_trn }}){% endif %}</td></tr>
+    {% if employer_nis %}<tr><td class="k">NIS employer number</td><td>{{ employer_nis }}</td></tr>{% endif %}
+    <tr><td class="k">Employee</td><td>{{ employee.name }}{% if employee.code %} ({{ employee.code }}){% endif %}</td></tr>
+    {% if trn %}<tr><td class="k">Employee TRN</td><td>{{ trn }}</td></tr>{% endif %}
+    {% if nis_number %}<tr><td class="k">Employee NIS number</td><td>{{ nis_number }}</td></tr>{% endif %}
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Joined on</td><td>{{ employee.join_date }}</td></tr>
+    <tr><td class="k">Last working day</td><td>{{ last_working_day }}</td></tr>
+    {% if reason %}<tr><td class="k">Reason for the redundancy</td><td>{{ reason }}</td></tr>{% endif %}
+  </table>
+
+  <p><b>Job description (synopsis)</b></p>
+  <p>{{ synopsis }}</p>
+
+  <p><b>Redundancy payment</b></p>
+  <table class="info">
+    <tr><td class="k">Continuous service</td><td>{{ r.service }}</td></tr>
+    <tr><td class="k">A normal week's wage</td><td>{{ currency_label }} {{ r.weekly }} ({{ r.weekly_how }})</td></tr>
+    <tr><td class="k">Weeks' pay due</td><td>{{ r.weeks }} weeks</td></tr>
+    <tr><td class="k"><b>Redundancy payment</b></td><td><b>{{ currency_label }} {{ r.amount }}</b></td></tr>
+    {% if r.fnf_amount %}<tr><td class="k">Agreed in the final settlement</td><td>{{ currency_label }} {{ r.fnf_amount }}</td></tr>{% endif %}
+    <tr><td class="k">Notice due by the Act</td><td>{{ r.notice_weeks }} weeks</td></tr>
+    {% if notice_pay_days %}<tr><td class="k">Pay in lieu of notice</td><td>{{ notice_pay_days }} days</td></tr>{% endif %}
+  </table>
+  <p>How it is worked out: {{ r.detail }}.</p>
+
+  <p>The redundancy payment and any pay in lieu of notice are paid in the employee's final settlement.</p>
+{% else %}
   <p>To<br>The Labour Officer / Labour Commissioner</p>
 
   <p>We give notice that the employment of the person below ends by retrenchment (redundancy).</p>
@@ -21,4 +58,5 @@
 
   <p>The retrenchment compensation and the pay in lieu of notice are paid in the employee's full and final
      settlement, as the law requires.</p>
+{% endif %}
 {% endblock %}

@@ -10,7 +10,7 @@ import {
   UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy,
   Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat, Gavel, ChevronDown,
   Siren,
-  Crown, CalendarSearch,
+  Crown, CalendarSearch, ClipboardPen,
   ShoppingBasket, Warehouse, PackageOpen,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -61,6 +61,7 @@ export const navItems = [
   { to: '/my-documents', icon: FolderLock, label: 'My Documents', me: 'PayPapers' }, // Phase 14 D: also the letters HR issued
   { to: '/my-assets', icon: Package, label: 'My Assets', me: 'PayPapers' },          // Phase 14 C
   { to: '/my-cases', icon: Gavel, label: 'My Cases', when: 'cases', me: 'PayPapers' },   // 43 B: only with a case
+  { to: '/disclosures', icon: ClipboardPen, label: 'Disclosures', me: 'PayPapers' },   // §80 D7: the forms HR asks people to fill
 
   { to: '/employees', area: 'employees', icon: Users, label: 'Employees', permission: 'employee.read.all', manage: 'People' },
   { to: '/directory', icon: Contact, label: 'Directory', me: 'Company', manage: 'People', manageNeeds: TEAM },
@@ -68,6 +69,7 @@ export const navItems = [
   { to: '/profile-changes', area: 'employees', icon: UserCheck, label: 'Profile Changes', permission: 'employee.write', manage: 'People' },
   { to: '/job-changes', area: 'joining', icon: Briefcase, label: 'Job Changes', permission: APPROVER, manage: 'People' },   // Phase 15 D
   { to: '/succession', icon: Crown, label: 'Succession', permission: 'succession.open', manage: 'People' },   // §74: leadership, managers of a role
+  { to: '/disclosures/admin', area: 'disclosures', icon: ClipboardPen, label: 'Disclosures (HR)', permission: 'disclosures.manage', manage: 'People' },   // §80 D7: restricted
   { to: '/exits', area: 'joining', icon: DoorOpen, label: 'Exits', permission: APPROVER, manage: 'People' },   // Phase 13
   { to: '/employment-relations', area: 'relations', icon: Gavel, label: 'Employment Relations', permission: APPROVER, manage: 'People' },   // 43 B
   { to: '/documents/check', area: 'documents', icon: FileCheck2, label: 'Check Documents', permission: 'employee.write', manage: 'People' },

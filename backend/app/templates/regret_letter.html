@@ -18,7 +18,8 @@
 
 {% block signature %}
   <p style="margin-top:24pt;">Yours sincerely,</p>
+  {% if signature %}<img src="data:image/png;base64,{{ signature }}" alt="" style="height:38pt"><br>{% endif %}
   <b>{{ signer_name }}</b><br>
-  Human Resources<br>
+  {{ signer_title or "Human Resources" }}<br>
   {{ company.name }}
 {% endblock %}

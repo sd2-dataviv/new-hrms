@@ -73,6 +73,19 @@ def _level(a: Application, interviewed: set[int], cands: dict) -> int:
     return 0
 
 
+def named_posts(db: Session, apps) -> dict[int, str]:
+    """§80 D1: the named channel (a newspaper, the intranet) of each application that came through one."""
+    ids = {a.channel_post_id for a in apps if a.channel_post_id}
+    if not ids:
+        return {}
+    return dict(db.query(ChannelPost.id, ChannelPost.channel_name)
+                .filter(ChannelPost.id.in_(ids), ChannelPost.channel_name != "").all())
+
+
+def source_of(a: Application, names: dict[int, str]) -> str:
+    return names.get(a.channel_post_id) or a.source or "other"
+
+
 def _vacancies(db: Session, ids) -> dict[int, Vacancy]:
     ids = set(ids)
     return {v.id: v for v in db.query(Vacancy).filter(Vacancy.id.in_(ids))} if ids else {}
@@ -160,9 +173,10 @@ def sources(db: Session, vacancy_id=None, entity_id=None, frm=None, to=None) -> 
     apps = _apps(db, vacancy_id, entity_id, frm, to)
     cands, done = _candidates(db, apps), _interviewed(db, apps)
     agg = defaultdict(lambda: {"applicants": 0, "screened": 0, "interviewed": 0, "selected": 0, "joined": 0})
+    names = named_posts(db, apps)
     for a in apps:
         lv = _level(a, done, cands)
-        s = agg[a.source or "other"]
+        s = agg[source_of(a, names)]
         s["applicants"] += 1
         for i, k in enumerate(("screened", "interviewed", "selected", "joined"), start=1):
             s[k] += int(lv >= i)
@@ -195,7 +209,7 @@ def cost(db: Session, vacancy_id=None, entity_id=None, frm=None, to=None) -> dic
     for p in posts:
         if p.cost:
             per[p.vacancy_id]["posting"] += float(p.cost)
-            per[p.vacancy_id]["by_channel"][p.channel] += float(p.cost)
+            per[p.vacancy_id]["by_channel"][p.channel_name or p.channel] += float(p.cost)
     for a in apps:
         c = cands.get(a.candidate_id)
         if not (a.stage == "selected" or a.candidate_id):

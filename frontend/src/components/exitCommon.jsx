@@ -23,10 +23,17 @@ export const DEFAULT_EXIT_LABELS = {
     retirement: 'Retirement', other: 'Other',
   },
   ratings: { manager: 'My manager', pay: 'Pay', growth: 'Growth', workload: 'Workload', culture: 'Culture' },
+  // §80: the pension administrator's member-exit types; how an absence was confirmed
+  member_exit_types: {
+    resignation: 'Termination: resignation', redundancy: 'Termination: redundancy', dismissal: 'Termination: dismissal',
+    death: 'Termination: death', retirement_early: 'Retirement: early', retirement_normal: 'Retirement: normal',
+    retirement_late: 'Retirement: late', retirement_disability: 'Retirement: disability', transfer: 'Transfer',
+  },
+  confirm_how: { phone: 'Phone call', email: 'E-mail', in_person: 'In person', message: 'Message (WhatsApp or SMS)', letter: 'Letter', other: 'Other' },
 }
 export const RATING_KEYS = ['manager', 'pay', 'growth', 'workload', 'culture']
 export const OPEN_STATUSES = ['requested', 'acknowledged', 'approved']
-export const NOTICE_COUNTRIES = [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain']]
+export const NOTICE_COUNTRIES = [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain'], ['JM', 'Jamaica']]
 export const CONFIDENTIAL_KINDS = ['termination', 'not_confirmed', 'redundancy']     // 69: HR only until released
 // 69: the letters an exit publishes: [key in exit.letters, document type, HR's label, §77: HR's draft, never theirs]
 export const EXIT_LETTERS = [
@@ -38,6 +45,14 @@ export const EXIT_LETTERS = [
   ['labour_notice', 'labour_office_notice', 'Notice to the labour office', true],
   ['retirement', 'retirement_statement', 'Retirement benefits statement'],
   ['leaving_tax', 'leaving_tax_statement', 'Leaving tax statement'],
+  // §79 Jamaica: the P45 in place of the leaving tax statement; a retiree's NIS contributions
+  ['p45', 'p45', 'P45'],
+  ['nis_contributions', 'nis_contribution_letter', 'NIS contribution letter'],
+  // §80: the pension and fixed asset notices are HR's to send; the counselling and the signed checklist are theirs
+  ['pension_notice', 'pension_exit_notice', 'Pension exit notice', true],
+  ['fixed_asset_notice', 'fixed_asset_notice', 'Fixed asset transfer notice', true],
+  ['counselling', 'counselling_information', 'Counselling and support information'],
+  ['separation_checklist', 'separation_checklist', 'Signed separation checklist'],
 ]
 
 // 69: the exit meeting is in the person's site time (no zone), shown as written

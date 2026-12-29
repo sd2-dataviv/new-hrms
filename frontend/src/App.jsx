@@ -99,6 +99,8 @@ const PayRevisions = lazy(() => import('./pages/PayRevisions'))
 const PayRevision = lazy(() => import('./pages/PayRevision'))
 const Surveys = lazy(() => import('./pages/Surveys'))                     // Phase 16 A
 const SurveyAnswer = lazy(() => import('./pages/SurveyAnswer'))
+const Disclosures = lazy(() => import('./pages/Disclosures'))             // §80 D7
+const DisclosuresAdmin = lazy(() => import('./pages/DisclosuresAdmin'))
 const Feed = lazy(() => import('./pages/Feed'))                           // Phase 16 B
 const Awards = lazy(() => import('./pages/Awards'))
 const SsoSettings = lazy(() => import('./pages/SsoSettings'))             // Phase 17 B
@@ -384,6 +386,8 @@ export default function App() {
           <Route path="surveys/admin/:id" element={<ProtectedRoute adminOnly>{later(<SurveyResults />)}</ProtectedRoute>} />
           <Route path="surveys" element={<Surveys />} />
           <Route path="surveys/:id" element={<SurveyAnswer />} />
+          <Route path="disclosures" element={later(<Disclosures />)} />{/* §80 D7 */}
+          <Route path="disclosures/admin" element={<ProtectedRoute adminOnly>{later(<DisclosuresAdmin />)}</ProtectedRoute>} />
           <Route path="learning" element={later(<Learning />)} />{/* 34 J */}
           <Route path="learning/admin" element={<ProtectedRoute adminOnly>{later(<LearningAdmin />)}</ProtectedRoute>} />
           <Route path="learning/admin/courses/:id" element={<ProtectedRoute adminOnly>{later(<LearningCourseEditor />)}</ProtectedRoute>} />

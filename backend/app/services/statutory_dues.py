@@ -83,6 +83,8 @@ def due_date(db: Session, kind: str, state: str, year: int, month: int) -> date:
         return date(ny, 4, 30) if month == 3 else date(ny, nm, 7)
     if kind in ("pf", "esi"):
         return date(ny, nm, 15)
+    if kind == "s01":                                    # §79: Jamaica's S01, the 14th
+        return date(ny, nm, 14)
     return date(ny, nm, _due_day(db, kind, state, date(year, month, 1)))
 
 
@@ -102,8 +104,9 @@ def refresh(db: Session, year: int, month: int) -> list[StatutoryDue]:
 
 def _refresh(db: Session, year: int, month: int) -> list[StatutoryDue]:
     """The month's dues from its final payslips; a due already paid whose amount grows turns part / short-paid."""
-    from app.services import india_compliance, org_scope
+    from app.services import india_compliance, jamaica_payroll, org_scope
     sums: dict[tuple, dict] = {}
+    jm: dict[int, tuple] = {}
 
     def add(ent_id, kind, state, amount, people_key, **detail):
         if not amount:
@@ -119,6 +122,9 @@ def _refresh(db: Session, year: int, month: int) -> list[StatutoryDue]:
         if e is None or r.is_contractor:
             continue
         ent = org_scope.entity_of(db, e)
+        if jamaica_payroll.is_jamaica(ent):              # §79: one S01 due a company (below)
+            jm.setdefault(ent.id, (ent, []))[1].append(r)
+            continue
         if not india_compliance.is_indian(ent):
             continue
         eid = ent.id if ent is not None else None
@@ -135,6 +141,11 @@ def _refresh(db: Session, year: int, month: int) -> list[StatutoryDue]:
     for eid, (amount, payees) in payee_tds.month_tds(db, year, month).items():
         if amount:
             sums[(eid, "tds_ns", "")] = {"amount": amount, "people": set(range(payees)), "detail": {}}
+    from app.services import jamaica_returns
+    for eid, (ent, recs) in jm.items():
+        amount, who, detail = jamaica_returns.due_of(ent, recs)
+        if amount:
+            sums[(eid, "s01", "")] = {"amount": amount, "people": who, "detail": detail}
     existing = {(d.entity_id, d.kind, d.state): d for d in db.query(StatutoryDue).filter(
         StatutoryDue.year == year, StatutoryDue.month == month)}
     now = datetime.utcnow()
@@ -343,8 +354,18 @@ def calendar_month(db: Session, year: int, month: int) -> dict:
     licences = [{"agency_id": a.id, "agency": a.name, "licence_no": a.licence_no, "date": a.licence_expiry.isoformat()}
                 for a in db.query(Agency).filter(Agency.is_active == True, Agency.licence_expiry >= first,  # noqa: E712
                                                  Agency.licence_expiry <= last).order_by(Agency.licence_expiry)]
+    returns = return_dues(year, month)
+    if month == 3:                                            # §79: Jamaica's yearly return and certificates
+        from app.models.org import LegalEntity
+        from app.services import jamaica_payroll
+        if db.query(LegalEntity.id).filter(LegalEntity.is_active == True,  # noqa: E712
+                                           LegalEntity.payroll_pack == jamaica_payroll.PACK).first():
+            returns += [{"kind": "return", "label": f"S02 annual return for {year - 1} (Jamaica)",
+                         "due_date": date(year, 3, 31).isoformat()},
+                        {"kind": "certificate", "label": f"P24 certificates for {year - 1} (Jamaica)",
+                         "due_date": date(year, 3, 31).isoformat()}]
     return {"year": year, "month": month, "dues": [due_view(d, rates) for d in rows],
-            "returns": return_dues(year, month), "licences": licences}
+            "returns": returns, "licences": licences}
 
 
 def due_soon(db: Session, days: int = 7) -> list[dict]:
@@ -379,8 +400,9 @@ def remind(db: Session, on: date | None = None) -> int:
             continue
         left = round(d.amount - paid_of(d), 2)
         what = f"{DUE_LABELS[d.kind]}{' ' + d.state if d.state else ''} for {_cal.month_abbr[d.month]} {d.year}"
-        text = (f"{what}: INR {left:,.2f} is due on {d.due_date:%d %b}." if gap >= 0 else
-                f"{what}: INR {left:,.2f} was due on {d.due_date:%d %b} and is not paid.")
+        cur = "JMD" if d.kind == "s01" else "INR"
+        text = (f"{what}: {cur} {left:,.2f} is due on {d.due_date:%d %b}." if gap >= 0 else
+                f"{what}: {cur} {left:,.2f} was due on {d.due_date:%d %b} and is not paid.")
         for uid in hr:
             notify(db, uid, title="Statutory due" if gap >= 0 else "Statutory due overdue", message=text,
                    category="compliance", link="/compliance?tab=dues")

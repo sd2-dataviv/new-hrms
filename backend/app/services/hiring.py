@@ -152,6 +152,8 @@ def _row(db: Session, c: Candidate, code: str, existing: Employee | None) -> dic
         "uan": ids.get("uan") or "", "pan": ids.get("pan") or "",
         "bank_name": bank.get("bank_name") or "", "bank_account": bank.get("account_number") or "",
         "bank_ifsc": bank.get("ifsc") or "", "iban": bank.get("iban") or "",
+        "bank_routing_code": bank.get("branch_code") or "",                     # §79: Jamaica
+        "trn": ids.get("trn") or "", "nis_number": ids.get("nis_number") or "",
         "payment_mode": "bank" if (bank.get("account_number") or bank.get("iban")) else "",
     }
     return row
@@ -317,6 +319,8 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
     joiner_documents.at_hire(db, c, emp)                       # Phase 5: what is still owed goes to My Documents
     joiner_policies.at_hire(db, c, emp)                        # §77: policies accepted on the join link
     signer_forms.at_hire(db, c, emp)                           # and the forms they signed to their vault
+    from app.services import disclosures
+    disclosures.at_hire(db, emp)                               # §80 D7: the on-joining disclosure forms
     if getattr(c, "salary_structure_id", None) and (c.pay_basis or "monthly") == "monthly":   # 26 D: as offered
         from app.models.salary import EmployeeStructure
         y, m = c.joining_date.year, c.joining_date.month

@@ -444,6 +444,27 @@ const localInput = (iso) => (iso ? String(iso).replace('Z', '').slice(0, 16) : '
 // The day before a YYYY-MM-DD(Thh:mm) value, as YYYY-MM-DD (the server allows a day of slack)
 const isoDayBefore = (v) => { const d = new Date(`${v.slice(0, 10)}T00:00:00`); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const BREACH_KEYS = ['found_at', 'title', 'description', 'data_affected', 'people_count', 'severity', 'kind', 'reported_to_board_at', 'people_told_at', 'actions', 'status']
+const toRegulator = (b) => (b?.regulator ? `the ${b.regulator.replace(/^the\s+/i, '')}` : 'the Regulator')
+const utc = (iso) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(String(iso)) ? iso : `${iso}Z`)
+
+/* §79: the report to the regulator (Jamaica: the Information Commissioner, 72 hours): amber in its last 24 hours, red once late */
+function ReportDue({ b }) {
+  if (!b.report_due_at || b.reported_to_board_at || b.status === 'closed') return null
+  const left = (utc(b.report_due_at).getTime() - Date.now()) / 3_600_000
+  const late = b.report_overdue || left <= 0
+  const soon = !late && left <= 24
+  const tone = late ? 'border-red-200 bg-red-50 text-red-800' : soon ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50 text-slate-700'
+  const Icon = late || soon ? AlertTriangle : Timer
+  const text = late ? `Report to ${toRegulator(b)} is overdue: it was due by ${fmtWhen(b.report_due_at)}.`
+    : soon ? `Report to ${toRegulator(b)} due in ${plural(Math.max(1, Math.round(left)), 'hour')}, by ${fmtWhen(b.report_due_at)}.`
+      : `Report to ${toRegulator(b)} due by ${fmtWhen(b.report_due_at)}.`
+  return (
+    <p className={`flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${tone}`} data-testid={`pa-breach-due-${b.id}`}
+      data-state={late ? 'overdue' : soon ? 'soon' : 'open'}>
+      <Icon size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+    </p>
+  )
+}
 
 function BreachForm({ breach, onClose }) {
   const refresh = useRefresh()
@@ -533,7 +554,7 @@ function BreachForm({ breach, onClose }) {
       </fieldset>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {field('people_count', 'People affected', <input id="pa-b-people_count" type="number" min="0" step="1" inputMode="numeric" className="input" value={form.people_count} onChange={set('people_count')} {...errProps('pa-b-people_count', errors.people_count)} />)}
-        {field('reported_to_board_at', 'Reported to the Board', <input id="pa-b-reported_to_board_at" type="datetime-local" className="input" value={form.reported_to_board_at} onChange={set('reported_to_board_at')} {...errProps('pa-b-reported_to_board_at', errors.reported_to_board_at)} />)}
+        {field('reported_to_board_at', `Reported to ${toRegulator(breach)}`, <input id="pa-b-reported_to_board_at" type="datetime-local" className="input" value={form.reported_to_board_at} onChange={set('reported_to_board_at')} {...errProps('pa-b-reported_to_board_at', errors.reported_to_board_at)} />)}
         {field('people_told_at', 'People told', <input id="pa-b-people_told_at" type="datetime-local" className="input" value={form.people_told_at} onChange={set('people_told_at')} {...errProps('pa-b-people_told_at', errors.people_told_at)} />)}
       </div>
       {field('actions', 'What was done', <textarea id="pa-b-actions" rows={2} className="input" maxLength={5000} value={form.actions} onChange={set('actions')} {...errProps('pa-b-actions', errors.actions)} />)}
@@ -558,7 +579,7 @@ function Breaches({ canEdit }) {
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the breach log" />
   return (
     <div className="space-y-3" data-testid="pa-breaches">
-      <p className="text-sm text-slate-600">India's DPDP Act needs every personal-data breach reported to the Data Protection Board and to the people affected.</p>
+      <p className="text-sm text-slate-600">Report every personal-data breach to the regulator and to the people affected: in India the Data Protection Board (DPDP Act), in Jamaica the Information Commissioner within 72 hours (Data Protection Act 2020).</p>
       {canEdit && !editing && (
         <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing('new')} data-testid="pa-breach-new">
           <Plus size={14} aria-hidden="true" /> Record a Breach
@@ -576,8 +597,9 @@ function Breaches({ canEdit }) {
               {b.kind !== 'privacy' && <span className={`${pill} bg-red-50 text-red-700`}>{b.kind === 'both' ? 'Breach + security' : 'Security incident'}</span>}
             </div>
             <p className="text-xs text-slate-500">
-              Found {fmtWhen(b.found_at)} · {b.people_count} people · Board: {b.reported_to_board_at ? fmtWhen(b.reported_to_board_at) : 'not yet'} · People told: {b.people_told_at ? fmtWhen(b.people_told_at) : 'not yet'}
+              Found {fmtWhen(b.found_at)} · {b.people_count} people · {b.regulator ? <bdi>{b.regulator}</bdi> : 'Board'}: {b.reported_to_board_at ? fmtWhen(b.reported_to_board_at) : 'not yet'} · People told: {b.people_told_at ? fmtWhen(b.people_told_at) : 'not yet'}
             </p>
+            <ReportDue b={b} />
             <p className="text-sm text-slate-700 break-words">{b.description}</p>
             {canEdit && <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setEditing(b)}><Pencil size={14} aria-hidden="true" /> Update</button>}
           </li>

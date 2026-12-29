@@ -171,6 +171,12 @@ class EntityFields(BaseModel):
                   "gstin": (GSTIN, "GSTIN must be 15 characters, e.g. 27AAPFU0939F1ZV")}
         out = {}
         for k, val in v.items():
+            if str(k).strip().lower() == "trn" and (val or "").strip():   # §79: Jamaica's TRN, 9 digits
+                val = re.sub(r"[\s-]", "", str(val))
+                if not re.fullmatch(r"\d{9}", val):
+                    raise ValueError("TRN: 9 digits, e.g. 123-456-789")
+                out[k] = val
+                continue
             hit = checks.get(str(k).strip().lower())
             if hit and (val or "").strip():
                 val = val.strip().upper()
@@ -190,6 +196,9 @@ _MMDD = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 
 def _check_structured_rule(k: str, val):
     """Phase 6 C: the Gulf rules that are words, times, dates or lists."""
+    from app.services import jamaica_payroll                # §79: the Jamaican lists and words
+    if k in jamaica_payroll.STRUCTURED:
+        return jamaica_payroll.check_rule(k, val)
     if k in RULE_CHOICES:
         if val not in RULE_CHOICES[k]:
             raise ValueError(f"{k}: one of {', '.join(RULE_CHOICES[k])}")
@@ -425,7 +434,8 @@ def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
                      grace_minutes=base.grace_minutes, lunch_start=base.lunch_start, lunch_end=base.lunch_end,
                      checkout_from=base.checkout_from, half_day_minutes=base.half_day_minutes,
                      overtime_after_minutes=base.overtime_after_minutes,
-                     overtime_multiplier=base.overtime_multiplier, holiday_ot_multiplier=base.holiday_ot_multiplier,
+                     overtime_multiplier=1.5 if e.country == "JM" else base.overtime_multiplier,   # §79: time and a half
+                     holiday_ot_multiplier=2.0 if e.country == "JM" else base.holiday_ot_multiplier,
                      auto_break_minutes=base.auto_break_minutes, ot_min_minutes=base.ot_min_minutes or 0,
                      ot_round_minutes=base.ot_round_minutes or 0, weekly_offs=list(e.weekend_days),
                      is_default=True, is_active=True, entity_id=e.id))

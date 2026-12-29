@@ -381,6 +381,10 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     # overtime (the rest day and holidays pay every hour worked), social insurance.
     from app.services import gulf_payroll
     gulf = gulf_payroll.is_gulf(entity)
+    from app.services import jamaica_payroll                # §79: Jamaica (monthly pay is the whole pay, no HRA)
+    jm = jamaica_payroll.is_jamaica(entity)
+    if jm:
+        hra = 0.0
     allowance_list, allowances_total, air_ticket = [], 0.0, None
     social_employee = social_employer = 0.0
     social_list = []
@@ -506,6 +510,9 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
             pe, rules, gulf_payroll.basic_monthly(pe), contract.get("housing", 0.0),
             country=entity.country, years=gulf_payroll.service_years(india_compliance.to_date(employee.join_date), last),
             dp=dp, day=last)
+    if jm and not contractor:                             # §79: NIS, NHT, Education Tax, PAYE, HEART, pension
+        social_employee, social_employer, social_list = jamaica_payroll.statutory(
+            rules, gross_salary, last, pension=jamaica_payroll.pension_member(rules, employee), dp=dp)
 
     # Unpaid leave and absence already earn nothing above (day_value), so
     # there is no separate loss-of-pay deduction any more (it was salary / 26
@@ -530,6 +537,8 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     reimbursement, reimbursement_list, claim_ids = expenses.payroll_items(db, employee_id, year, month)
     net_salary = round(net_salary + reimbursement, dp)
     min_wage = india_compliance.minimum_wage_check(db, pe, last) if indian and basis != "stipend" else None
+    if jm and not contractor:                             # §79: the national minimum, dated
+        min_wage = jamaica_payroll.minimum_wage_check(rules, basis, rate, pe.monthly_salary, last)
 
     def _employer_items() -> list[dict]:
         """26 D: the employer's part of the CTC this month (PF / ESI / LWF as worked out above)."""
@@ -576,8 +585,8 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         overtime_hours=round(paid_ot_hours, 2),
         allowance_items=allowance_list or None,
         allowances_total=allowances_total if gulf else None,
-        social_employee=social_employee if gulf else None,
-        social_employer=social_employer if gulf else None,
+        social_employee=social_employee if (gulf or jm) else None,
+        social_employer=social_employer if (gulf or jm) else None,
         social_items=social_list or None,
         air_ticket_accrual=air_ticket,
         production_pay=production or None,
@@ -588,7 +597,9 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         arrears_items=arrears_list or None,
         structure_id=struct.structure_id if struct is not None else None,     # 26 D
         earning_items=earning_list or None,
-        employer_items=_employer_items() if struct is not None else None,
+        employer_items=(_employer_items() if struct is not None
+                        else [{"code": i["code"], "label": i["label"], "amount": i["employer"]}   # §79
+                              for i in social_list if i.get("employer")] if jm and social_list else None),
         employer_esi=employer_esi or None,
         pf_wages=round(pf_basic, dp) if pf_basic is not None else None,        # 48 B8: without a structure too
         esi_wages=esi_base if struct is not None else None,
@@ -626,7 +637,15 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
             warnings.append(f"TDS: the old payroll's pay for {date(*gap[0], 1):%b %Y} to {date(*gap[-1], 1):%b %Y} "
                             "is not entered (Bulk Import, Year So Far), so this year's tax is "
                             "worked out on the pay paid here only.")
-    if not indian and not gulf:
+    if jm and not contractor:                             # §79: the S01 and the P24 need both numbers
+        from app.models.compliance import EmployeeStatutory as _ES
+        ids = db.query(_ES.trn, _ES.nis_number).filter(_ES.employee_id == employee_id).first()
+        missing = [n for n, v in zip(("TRN", "NIS number"), ids or (None, None)) if not (v or "").strip()]
+        if missing:
+            warnings.append(f"{' and '.join(missing)} not entered (Statutory details): the S01 needs them.")
+        if min_wage and min_wage.below:
+            warnings.append(f"Pay is below Jamaica's minimum wage ({min_wage.amount:,.2f} on this pay basis).")
+    if not indian and not gulf and not jm:
         warnings.append(f"{entity.name} is in {entity.country}: Indian PF, ESI and TDS are not applied. "
                         "That country's payroll rules are not built yet.")
     warnings.extend(gulf_warnings)
@@ -641,7 +660,7 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     if net_salary < 0:                           # 37 A6: finalise refuses it
         warnings.append(f"Net pay is negative ({currency} {net_salary:,.2f}): deductions are more than the "
                         "pay. Change the deductions or hold the salary; it can't be finalised like this.")
-    if min_wage and min_wage.below:
+    if min_wage and min_wage.below and not jm:            # §79: Jamaica words its own above
         paid = pe.monthly_salary if basis == "monthly" else (rate if basis == "daily" else rate * 8)
         if struct is not None:
             paid = _full(float(pe.monthly_salary or 0)).wages

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Trash2, RefreshCw, ArrowRightLeft, Plus, ShieldAlert, MessageSquare, Briefcase, PhoneCall, Hourglass, MailCheck, ClipboardCheck } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Trash2, RefreshCw, ArrowRightLeft, Plus, ShieldAlert, MessageSquare, Briefcase, PhoneCall, PhoneOutgoing, Hourglass, MailCheck, ClipboardCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
@@ -12,7 +12,7 @@ import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import { Modal } from '../../components/salaryCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
-import { fmtDay, fmtWhen } from '../../components/journeyCommon'
+import { fmtDay, fmtWhen, todayIso, usePeople } from '../../components/journeyCommon'
 import {
   Badge, StatusBadge, ScreeningBadge, ConfirmDialog, Field, HR_REASON, CHANNELS, PRESCREEN, RANK_LABEL, money, reasonLabel, useReasonCodes, useVacancyList, useScrollTo,
 } from '../../components/hiringCommon'
@@ -74,6 +74,64 @@ function PrescreenDialog({ app, name, onClose }) {
   )
 }
 
+/* §80 D5: HR's call to the selected applicant before the offer: the day, who called, the feedback given */
+function SelectionCallDialog({ app, name, onClose }) {
+  const qc = useQueryClient()
+  const { user } = useAuth()
+  const people = usePeople()
+  const was = app.selection_call
+  const [start] = useState(() => ({ called_on: was?.on || todayIso(), called_by: String(was?.by || user?.id || ''), feedback: was?.feedback || '' }))
+  const [v, setV] = useState(start)
+  const [errs, setErrs] = useState({})
+  const [err, setErr] = useState('')
+  const dirty = JSON.stringify(v) !== JSON.stringify(start)
+  const set = (k) => (e) => { setV((x) => ({ ...x, [k]: e.target.value })); setErrs((x) => ({ ...x, [k]: '' })); setErr('') }
+  const save = useMutation({
+    mutationFn: () => api.post(`/api/recruit/applications/${app.id}/selection-call`, { called_on: v.called_on, called_by: Number(v.called_by), feedback: v.feedback.trim() }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success('Call recorded'); onClose() },
+    onError: (e) => { const x = splitErrors(e, ['called_on', 'called_by', 'feedback'], 'Could not record the call'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const es = checkForm(v, {
+      called_on: { required: true, requiredText: 'The day of the call', maxDate: todayIso(), maxDateText: 'Not a day in the future' },
+      called_by: { required: true, requiredText: 'Choose who called' },
+      feedback: { required: true, requiredText: 'Say what feedback was given', min: 3, max: 1000 },
+    })
+    if (Object.keys(es).length) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
+  const list = (people.data || []).filter((p) => p.is_active !== false)
+  return (
+    <Modal title={`Record the Call: ${name}`} titleId="selcall-title" onClose={() => confirmDiscard(dirty) && onClose()} testid="p14-rec-call-dialog">
+      <form className="space-y-3" noValidate onSubmit={submit}>
+        <p className="text-sm text-slate-600">The call that tells them they are selected, before the offer goes out.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="sc-on" label="Day of the Call" required error={errs.called_on}>
+            <input id="sc-on" type="date" className="input" max={todayIso()} value={v.called_on} onChange={set('called_on')} data-testid="p14-rec-call-on" {...invalidProps('sc-on', errs.called_on)} />
+          </Field>
+          <Field id="sc-by" label="Who Called" required error={errs.called_by}>
+            <select id="sc-by" className="input" value={v.called_by} onChange={set('called_by')} disabled={people.isLoading} data-testid="p14-rec-call-by" {...invalidProps('sc-by', errs.called_by)}>
+              <option value="">Choose…</option>
+              {v.called_by && !list.some((p) => String(p.id) === v.called_by) && <option value={v.called_by}>{was?.by_name || user?.name || `#${v.called_by}`}</option>}
+              {list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field id="sc-feedback" label="Feedback Given" required error={errs.feedback}>
+          <textarea id="sc-feedback" className="input" rows={4} maxLength={1000} value={v.feedback} onChange={set('feedback')}
+            placeholder="e.g. Told them the panel liked their machine setup; joining date and pay to follow in the offer" data-testid="p14-rec-call-feedback" {...invalidProps('sc-feedback', errs.feedback)} />
+        </Field>
+        <FormError text={err} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={() => confirmDiscard(dirty) && onClose()}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="p14-rec-call-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 const DECIDED = { shortlist: 'Shortlisted', reject: 'Not suitable', hr: 'Moved on by HR before the manager decided', closed: 'Closed' }
 
 // §70: the pre-screen, the hiring manager's decision, the coded reason, the regret letter and the application form
@@ -101,6 +159,14 @@ function StepLines({ d, codes, hr }) {
   if (d.regret_sent_at) lines.push(<li key="rg" data-testid="application-regret"><MailCheck size={13} className="inline me-1 text-slate-500" aria-hidden="true" />Regret letter sent {fmtDay(d.regret_sent_at)} <span className="text-slate-500">(in Resume and Files)</span></li>)
   else if (d.regret_due_at) lines.push(<li key="rg" data-testid="application-regret-queued"><MailCheck size={13} className="inline me-1 text-slate-500" aria-hidden="true" />Regret letter queued: it goes within minutes</li>)
   if (d.form_submitted_at) lines.push(<li key="fm" data-testid="application-form-filled"><ClipboardCheck size={13} className="inline me-1 text-slate-500" aria-hidden="true" />Application form filled {fmtDay(d.form_submitted_at)}</li>)
+  const c = d.selection_call
+  if (c) {
+    lines.push(
+      <li key="sc" data-testid="p14-rec-call-line"><PhoneOutgoing size={13} className="inline me-1 text-slate-500" aria-hidden="true" />
+        Selection call on {fmtDay(c.on)} by {c.by_name || 'HR'}{d.candidate_id ? ', before the offer' : ''}
+        <span className="block whitespace-pre-wrap text-slate-600 ps-5 [overflow-wrap:anywhere]">{c.feedback}</span></li>,
+    )
+  }
   if (!lines.length) return null
   return <ul className="space-y-1 text-sm text-slate-700 [overflow-wrap:anywhere]">{lines}</ul>
 }
@@ -109,6 +175,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
   const qc = useQueryClient()
   const [moving, setMoving] = useState(false)
   const [prescreening, setPrescreening] = useState(false)
+  const [calling, setCalling] = useState(false)
   const codes = useReasonCodes()
   const q = useQuery({ queryKey: ['hiring', 'application', appId], queryFn: () => api.get(`/api/recruit/applications/${appId}`).then((r) => r.data) })
   const rescore = useMutation({
@@ -134,6 +201,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
         <span className="me-auto" />
         {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => rescore.mutate()} disabled={rescore.isPending}>{rescore.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Score Again</button>}
         {hr && !CLOSED_STAGES.includes(d.stage) && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setPrescreening(true)} data-testid="application-prescreen-open"><PhoneCall size={13} /> Phone Pre-screen…</button>}
+        {hr && d.stage === 'selected' && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setCalling(true)} data-testid="p14-rec-call-open"><PhoneOutgoing size={13} /> {d.selection_call ? 'Change the Call…' : 'Record the Call…'}</button>}
         {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setMoving(true)} data-testid="application-move"><ArrowRightLeft size={13} /> Move…</button>}
       </div>
       <StepLines d={d} codes={codes.data} hr={hr} />
@@ -177,6 +245,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
       )}
       {moving && <MoveDialog app={{ id: d.id, name: applicantName, stage: d.stage }} onClose={() => setMoving(false)} />}
       {prescreening && <PrescreenDialog app={d} name={applicantName} onClose={() => setPrescreening(false)} />}
+      {calling && <SelectionCallDialog app={d} name={applicantName} onClose={() => setCalling(false)} />}
     </div>
   )
 }

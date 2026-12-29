@@ -517,7 +517,7 @@ export default function EmployeeDetail() {
       {/* Document Upload */}
       <DocumentUploadSection employeeId={parseInt(id)} />
       <IdDocuments employeeId={parseInt(id)} />
-      <StatutoryDetails employeeId={parseInt(id)} />
+      <StatutoryDetails employeeId={parseInt(id)} entityId={employee?.entity_id} currency={employee?.currency} />
       <Allowances employeeId={parseInt(id)} />
     </div>
   )

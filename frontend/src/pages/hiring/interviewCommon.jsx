@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, MapPin, Phone, Video, CalendarPlus, UserCheck, ExternalLink, Check, X, Clock } from 'lucide-react'
+import { Loader2, MapPin, Phone, Video, CalendarPlus, UserCheck, ExternalLink, Check, X, Clock, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { errorCode, errorText } from '../../services/errors'
 import { useAuth } from '../../context/AuthContext'
 import { Modal } from '../../components/salaryCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
@@ -69,7 +70,8 @@ export function ModeText({ mode, place }) {
 export function PanelStatus({ iv, testid = 'panel-status' }) {
   const replies = iv.panel_replies || {}
   const people = iv.interviewers || []
-  if (!people.length && !iv.confirmed_at && !iv.form_submitted) return null
+  const late = new Set(iv.not_confirmed || [])                    // §80 D2: no reply by the reply-by time
+  if (!people.length && !iv.confirmed_at && !iv.form_submitted && !iv.form_overdue) return null
   return (
     <ul className="flex flex-wrap gap-1.5 text-xs" data-testid={testid} aria-label="Who confirmed">
       {people.map((p) => {
@@ -83,10 +85,14 @@ export function PanelStatus({ iv, testid = 'panel-status' }) {
             </li>
           )
         }
-        return <li key={p.id}><Badge testid="panel-reply-none"><Clock size={11} aria-hidden="true" /> {name}: No reply yet</Badge></li>
+        if (late.has(p.id)) {
+          return <li key={p.id}><Badge tone="amber" testid="p14-rec-not-confirmed" title={iv.panel_reply_by ? `Reply was due ${fmtWhen(iv.panel_reply_by)}` : undefined}><Clock size={11} aria-hidden="true" /> {name}: Not Confirmed</Badge></li>
+        }
+        return <li key={p.id}><Badge testid="panel-reply-none" title={iv.panel_reply_by ? `Reply by ${fmtWhen(iv.panel_reply_by)}` : undefined}><Clock size={11} aria-hidden="true" /> {name}: No reply yet</Badge></li>
       })}
       {iv.confirmed_at && <li><Badge tone="green" testid="candidate-confirmed" title={`Confirmed ${fmtWhen(iv.confirmed_at)}`}><UserCheck size={11} aria-hidden="true" /> Candidate Confirmed</Badge></li>}
       {iv.form_submitted && <li><Badge tone="blue" testid="candidate-form-filled">Form Filled</Badge></li>}
+      {!iv.form_submitted && iv.form_overdue && <li><Badge tone="amber" testid="p14-rec-form-overdue" title={iv.form_due_at ? `Due ${fmtWhen(iv.form_due_at)}` : undefined}>Form Overdue</Badge></li>}
     </ul>
   )
 }
@@ -218,6 +224,22 @@ const TIME_RULES = {
 }
 const whenErrs = (v) => checkForm(v, v.way === 'slot' ? SLOT_RULES : TIME_RULES)
 
+/* §80 D2: inside the minimum notice HR is warned and may go ahead with a reason (kept in the audit log) */
+function NoticeAsk({ idp, text, reason, onChange, error }) {
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2" data-testid="p14-rec-notice-warning">
+      <p className="text-sm text-amber-900 flex items-start gap-1.5" role="alert"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 break-words">{text}</span></p>
+      <Field id={`${idp}-notice`} label={req('Why Go Ahead')} error={error}>
+        <input id={`${idp}-notice`} className="input" maxLength={300} value={reason} onChange={(e) => onChange(e.target.value)} placeholder="e.g. The candidate agreed by phone"
+          data-testid="p14-rec-notice-reason" {...invalidProps(`${idp}-notice`, error)} />
+      </Field>
+    </div>
+  )
+}
+// The reason when the warning is shown; a short one is asked for again
+const noticeErr = (notice, reason) => (notice && reason.trim().length < 3 ? 'Say why to go ahead' : '')
+const focusNotice = (id) => setTimeout(() => document.getElementById(id)?.focus(), 0)
+
 /* Schedule a round for an application (HR): an open slot or a typed time */
 export function ScheduleDialog({ app, onClose }) {
   const qc = useQueryClient()
@@ -230,14 +252,16 @@ export function ScheduleDialog({ app, onClose }) {
   const [v, setV] = useState(null)
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reason, setReason] = useState('')
   const ready = vac.data && ivs.data
   const cur = v || (ready ? (() => { const r = rounds[firstFree - 1]; return { round_no: firstFree, way: 'slot', slot_id: null, starts_at: '', minutes: r.minutes, mode: r.mode, place: '', interviewer_ids: r.interviewer_ids, reception_ids: [], notify: true } })() : null)
-  const set = (patch) => { setV({ ...cur, ...patch }); setErrs((x) => dropErrs(x, patch)); setErr('') }
+  const set = (patch) => { setV({ ...cur, ...patch }); setErrs((x) => dropErrs(x, patch)); setErr(''); if ('starts_at' in patch || 'slot_id' in patch || 'way' in patch) setNotice('') }
   const pickRound = (n) => { const r = rounds[n - 1]; set({ round_no: n, slot_id: null, minutes: r.minutes, mode: r.mode, interviewer_ids: r.interviewer_ids }) }
   const close = () => confirmDiscard(v !== null) && onClose()
   const submit = (e) => {
     e.preventDefault()
-    const es = whenErrs(cur)
+    const es = { ...whenErrs(cur), ...(noticeErr(notice, reason) ? { notice_reason: noticeErr(notice, reason) } : {}) }
     if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
     save.mutate()
   }
@@ -248,9 +272,13 @@ export function ScheduleDialog({ app, onClose }) {
         : { application_id: app.id, round_no: cur.round_no, starts_at: cur.starts_at, minutes: numOrNull(cur.minutes), mode: cur.mode,
             place: cur.mode === 'phone' ? null : cur.place.trim() || null, interviewer_ids: cur.interviewer_ids, notify: cur.notify }),
       ...(cur.reception_ids.length ? { reception_ids: cur.reception_ids } : {}),
+      ...(notice ? { notice_reason: reason.trim() } : {}),
     }).then((r) => r.data),
     onSuccess: (iv) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: ${iv.round_name} on ${iv.label}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not schedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
+    onError: (e) => {
+      if (errorCode(e) === 'short_notice') { setNotice(errorText(e, 'This is inside the minimum notice')); setErr(''); focusNotice('sch-notice'); return }
+      const x = splitErrors(e, FIELDS, 'Could not schedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError()
+    },
   })
   return (
     <Modal title={`Schedule an Interview: ${app.name}`} titleId="schedule-title" onClose={close} testid="schedule-dialog">
@@ -276,10 +304,11 @@ export function ScheduleDialog({ app, onClose }) {
           <ReceptionPicker idp="sch" value={cur.reception_ids} people={people} onChange={(ids) => set({ reception_ids: ids })} error={errs.reception_ids}
             hint="Optional, up to 10. Left empty: the site's gate keepers. They get the name and time, never the resume." />
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cur.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate (WhatsApp / SMS in their language)</label>
+          {notice && <NoticeAsk idp="sch" text={notice} reason={reason} error={errs.notice_reason} onChange={(x) => { setReason(x); setErrs((y) => ({ ...y, notice_reason: '' })) }} />}
           <FormError text={err} />
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="schedule-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : 'Schedule'}</button>
+            <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="schedule-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : notice ? 'Schedule Anyway' : 'Schedule'}</button>
           </div>
         </form>
       )}
@@ -295,20 +324,26 @@ export function RescheduleDialog({ iv, onClose }) {
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
   const [dirty, setDirty] = useState(false)
-  const set = (patch) => { setV((x) => ({ ...x, ...patch })); setDirty(true); setErrs((x) => dropErrs(x, patch)); setErr('') }
+  const [notice, setNotice] = useState('')
+  const [reason, setReason] = useState('')
+  const set = (patch) => { setV((x) => ({ ...x, ...patch })); setDirty(true); setErrs((x) => dropErrs(x, patch)); setErr(''); if ('starts_at' in patch || 'slot_id' in patch || 'way' in patch) setNotice('') }
   const close = () => confirmDiscard(dirty) && onClose()
   const submit = (e) => {
     e.preventDefault()
-    const es = whenErrs(v)
+    const es = { ...whenErrs(v), ...(noticeErr(notice, reason) ? { notice_reason: noticeErr(notice, reason) } : {}) }
     if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
     save.mutate()
   }
+  const why = notice ? { notice_reason: reason.trim() } : {}
   const save = useMutation({
-    mutationFn: () => api.put(`/api/recruit/interviews/${iv.id}`, v.way === 'slot' ? { slot_id: v.slot_id, reception_ids: v.reception_ids, notify: v.notify }
+    mutationFn: () => api.put(`/api/recruit/interviews/${iv.id}`, v.way === 'slot' ? { slot_id: v.slot_id, reception_ids: v.reception_ids, notify: v.notify, ...why }
       : { starts_at: v.starts_at, minutes: numOrNull(v.minutes), mode: v.mode, place: v.mode === 'phone' ? '' : v.place.trim(), interviewer_ids: v.interviewer_ids,
-          reception_ids: v.reception_ids, notify: v.notify }).then((r) => r.data),
+          reception_ids: v.reception_ids, notify: v.notify, ...why }).then((r) => r.data),
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`Now ${x.label}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not reschedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
+    onError: (e) => {
+      if (errorCode(e) === 'short_notice') { setNotice(errorText(e, 'This is inside the minimum notice')); setErr(''); focusNotice('rs-notice'); return }
+      const x = splitErrors(e, FIELDS, 'Could not reschedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError()
+    },
   })
   return (
     <Modal title={`Reschedule: ${iv.applicant?.name}`} titleId="resched-title" onClose={close} testid="reschedule-dialog">
@@ -328,10 +363,11 @@ export function RescheduleDialog({ iv, onClose }) {
         <ReceptionPicker idp="rs" value={v.reception_ids} people={people} onChange={(ids) => set({ reception_ids: ids })} error={errs.reception_ids}
           hint="Optional, up to 10. They get the name and time, never the resume." />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate the new time</label>
+        {notice && <NoticeAsk idp="rs" text={notice} reason={reason} error={errs.notice_reason} onChange={(x) => { setReason(x); setErrs((y) => ({ ...y, notice_reason: '' })) }} />}
         <FormError text={err} />
         <div className="flex justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="reschedule-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : 'Save'}</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="reschedule-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : notice ? 'Save Anyway' : 'Save'}</button>
         </div>
       </form>
     </Modal>

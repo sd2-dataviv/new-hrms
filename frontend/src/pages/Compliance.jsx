@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -23,10 +23,12 @@ import Tabs from '../components/Tabs'
 import { plural } from '../services/plural'
 import { RouteSteps, useFlows } from '../components/approvalSteps'
 
+const JamaicaReturns = lazy(() => import('../components/JamaicaReturns'))   // §79: only for a Jamaican company
+
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const GRADES = [['unskilled', 'Unskilled'], ['semi_skilled', 'Semi-skilled'], ['skilled', 'Skilled'], ['highly_skilled', 'Highly skilled']]
-const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fine'], ['damage', 'Damage or loss'], ['other', 'Other']]
+const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fine'], ['damage', 'Damage or loss'], ['shortage', 'Cash shortage'], ['other', 'Other']]
 const REASONS = [['resignation', 'Resignation'], ['termination', 'Termination'], ['redundancy', 'Redundancy'], ['retirement', 'Retirement'], ['death', 'Death'], ['end_of_contract', 'End of contract'], ['other', 'Other']]
 const STATUS_TONE = { pending: 'bg-amber-100 text-amber-800', approved: 'bg-green-100 text-green-700', rejected: 'bg-red-100 text-red-700', cancelled: 'bg-slate-100 text-slate-500', active: 'bg-blue-100 text-blue-700', closed: 'bg-slate-100 text-slate-600', draft: 'bg-amber-100 text-amber-800' }
 
@@ -330,8 +332,32 @@ function Overtime({ isHR }) {
 }
 
 /* ─────────────────────────────────────── Monthly files and registers */
+/* Monthly files: India's statutory files, and for a Jamaican company its TAJ returns (§79) on the same month */
 function Files() {
+  const { can } = useAuth()
+  const [params, setParams] = useSearchParams()
   const [ym, setYm] = useState(lastMonth)
+  const jmQ = useQuery({ queryKey: ['jamaica-entities'], queryFn: () => api.get('/api/jamaica/entities').then((r) => r.data),
+    enabled: can('payroll.compute'), staleTime: 300_000, retry: false })
+  const entQ = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data), enabled: !!jmQ.data?.length })
+  const jmEnts = Array.isArray(jmQ.data) ? jmQ.data : []
+  const india = (entQ.data || []).some((e) => e.country === 'IN')
+  const asked = params.get('view')
+  const view = jmEnts.length && (asked === 'jamaica' || (!asked && entQ.isSuccess && !india)) ? 'jamaica' : 'india'
+  return (
+    <div className="space-y-4">
+      {jmEnts.length > 0 && (
+        <Tabs label="Monthly files" fit dense value={view} onChange={(v) => setParams({ tab: 'files', view: v })}
+          tabs={[{ id: 'india', label: 'India Files', testid: 'files-view-india' }, { id: 'jamaica', label: 'Jamaica Returns', testid: 'jm-returns-tab' }]} />
+      )}
+      {view === 'jamaica'
+        ? <Suspense fallback={<LoadingSpinner />}><JamaicaReturns entities={jmEnts} ym={ym} setYm={setYm} MonthPicker={MonthPicker} save={saveBlob} /></Suspense>
+        : <IndiaFiles ym={ym} setYm={setYm} />}
+    </div>
+  )
+}
+
+function IndiaFiles({ ym, setYm }) {
   const [picked, setPicked] = useState(null)
   const [asking, setAsking] = useState(null)        // the file whose missing people are shown
   const base = `year=${ym.year}&month=${ym.month}`
@@ -642,7 +668,7 @@ function LoansDeductions() {
   const submitDed = (e) => {
     e.preventDefault()
     const er = checkAll(ded, { employee_id: { required: true, requiredText: 'Pick the employee' }, amount: { required: true, label: 'Amount' },
-      note: { max: 300, required: ['fine', 'damage'].includes(ded.kind), requiredText: 'Say what the fine or damage is for (the register shows it)' } }, ['amount'])
+      note: { max: 300, required: ['fine', 'damage', 'shortage'].includes(ded.kind), requiredText: ded.kind === 'shortage' ? 'Say what the cash shortage is for (the register shows it)' : 'Say what the fine or damage is for (the register shows it)' } }, ['amount'])
     setDedErrs(er)
     setDedErr('')
     if (Object.keys(er).length) { focusFirstError(); return }
@@ -685,7 +711,7 @@ function LoansDeductions() {
           <div><label className="label label-req" htmlFor="dd-emp">Employee</label>{pick(ded.employee_id, (v) => setD('employee_id', v), 'dd-emp', dedErrs.employee_id)}<FieldMsg id="dd-emp" text={dedErrs.employee_id} /></div>
           <div><label className="label" htmlFor="dd-kind">Kind</label><select id="dd-kind" className="input" value={ded.kind} onChange={(e) => setD('kind', e.target.value)}>{DEDUCTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
           <div><label className="label label-req" htmlFor="dd-amount">Amount</label><input id="dd-amount" type="number" inputMode="decimal" min="0.01" step="0.01" className="input" value={ded.amount} onChange={(e) => setD('amount', e.target.value)} {...invalidProps('dd-amount', dedErrs.amount)} /><FieldMsg id="dd-amount" text={dedErrs.amount} /></div>
-          <div><label className={`label${['fine', 'damage'].includes(ded.kind) ? ' label-req' : ''}`} htmlFor="dd-note">What for</label><input id="dd-note" className="input" maxLength={300} placeholder={ded.kind === 'fine' ? 'the act or omission (required)' : ''} value={ded.note} onChange={(e) => setD('note', e.target.value)} {...invalidProps('dd-note', dedErrs.note)} /><FieldMsg id="dd-note" text={dedErrs.note} /></div>
+          <div><label className={`label${['fine', 'damage', 'shortage'].includes(ded.kind) ? ' label-req' : ''}`} htmlFor="dd-note">What for</label><input id="dd-note" className="input" maxLength={300} placeholder={ded.kind === 'fine' ? 'the act or omission (required)' : ''} value={ded.note} onChange={(e) => setD('note', e.target.value)} {...invalidProps('dd-note', dedErrs.note)} /><FieldMsg id="dd-note" text={dedErrs.note} /></div>
           <button type="submit" className="btn-primary md:mt-6" disabled={addDed.isPending}>{addDed.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
           {dedErr && <div className="md:col-span-5"><FormError text={dedErr} testid="ded-error" /></div>}
         </form>
@@ -806,7 +832,7 @@ function Bonus() {
 /* ─────────────────────────────────────── Full & final settlement */
 function Settlement() {
   const qc = useQueryClient()
-  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', notice_pay_days: '0',
+  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', notice_pay_days: '',
     redundancy_amount: '', redundancy_reason: '', extras: [] })
   const [preview, setPreview] = useState(null)
   const [errs, setErrs] = useState({})
@@ -815,7 +841,7 @@ function Settlement() {
   // 69: HR's own redundancy figure (with its reason) only for a redundancy
   const ownFigure = form.reason === 'redundancy' && form.redundancy_amount !== ''
   const body = () => ({ employee_id: Number(form.employee_id), last_working_day: form.last_working_day, reason: form.reason,
-    notice_shortfall_days: Number(form.notice_shortfall_days || 0), notice_pay_days: Number(form.notice_pay_days || 0),
+    notice_shortfall_days: Number(form.notice_shortfall_days || 0), notice_pay_days: form.notice_pay_days === '' ? null : Number(form.notice_pay_days),   // §79: blank = the law's notice (Jamaica)
     ...(ownFigure ? { redundancy_amount: Number(form.redundancy_amount), redundancy_reason: form.redundancy_reason.trim() } : {}),
     extra_items: form.extras.filter((x) => x.label && x.amount !== '').map((x) => ({ label: x.label, amount: Number(x.amount) })) })
   const FNF_FIELDS = ['employee_id', 'last_working_day', 'reason', 'notice_shortfall_days', 'notice_pay_days', 'redundancy_amount', 'redundancy_reason', 'notes']
@@ -862,7 +888,7 @@ function Settlement() {
           <div>
             <label className="label" htmlFor="fnf-notice-pay">Notice Pay in Lieu (Days)</label>
             <input id="fnf-notice-pay" type="number" inputMode="numeric" min="0" max="365" step="1" className="input" value={form.notice_pay_days} onChange={setF('notice_pay_days')}
-              data-testid="fnf-notice-pay" {...invalidProps('fnf-notice-pay', errs.notice_pay_days)} />
+              placeholder="0 (Jamaica: blank = the law's notice)" data-testid="fnf-notice-pay" {...invalidProps('fnf-notice-pay', errs.notice_pay_days)} />
             <FieldMsg id="fnf-notice-pay" text={errs.notice_pay_days} />
           </div>
         </div>
@@ -944,6 +970,11 @@ function Settlement() {
                     Paid To: <span className="font-medium text-slate-800">{s.payee.name}</span>{s.payee.relation ? ` (${s.payee.relation})` : ''}{s.payee.phone ? <> · <span dir="ltr">{s.payee.phone}</span></> : ''}
                   </span>
                 )}
+                {s.payee?.nominees?.length > 0 && (                /* §80: a death's F&F split among the nominees */
+                  <span className="block text-xs text-slate-600" data-testid={`ff-nominees-${s.id}`}>
+                    Split: {s.payee.nominees.map((n) => `${n.name} ${n.share}%${n.amount != null ? ` (${money(n.amount, s.currency)})` : ''}`).join(' · ')}
+                  </span>
+                )}
               </span>
               <span className="font-semibold">{money(s.total, s.currency)}</span><Badge s={s.status} />
               <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/settlements/${s.id}.xlsx`)}><Download size={13} /> Excel</button>
@@ -973,7 +1004,7 @@ export default function Compliance() {
     <div className="space-y-5">
       <div>
         <h1 className="page-title flex items-center gap-2"><Scale size={22} className="text-brand-600" /> Compliance</h1>
-        <p className="text-sm text-slate-500 mt-0.5">India factory compliance and Gulf payroll files: overtime rules, statutory files and registers, wages, deductions and exits. Every rate is data, to confirm with your compliance advisor.</p>
+        <p className="text-sm text-slate-500 mt-0.5">India factory compliance, Gulf payroll files and Jamaica's TAJ returns: overtime rules, statutory files and registers, wages, deductions and exits. Every rate is data, to confirm with your compliance advisor.</p>
       </div>
       <Tabs label="Compliance" value={tab} onChange={(key) => setParams({ tab: key })}
         tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />

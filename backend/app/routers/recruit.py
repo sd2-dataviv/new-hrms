@@ -10,6 +10,7 @@
   §70: /recruit/vacancies/{id}/advert/ask|approve|changes, /recruit/vacancies/{id}/send-to-manager|regrets,
        /recruit/shortlist[/{id}/decide|/{id}/files/{fid}], /recruit/applications/{id}/prescreen
   §77: /recruit/templates/{id}/versions|restore|file|proposals, /recruit/template-proposals[/{id}/approve|return|withdraw]
+  §80: GET/PUT/DELETE /recruit/regret-signature (the named signatory's own), POST /recruit/applications/{id}/selection-call
 """
 from datetime import date
 from typing import Any, Literal, Optional
@@ -67,6 +68,13 @@ class SettingsIn(BaseModel):
     rating_sheet: Optional[dict] = None
     reason_codes: Optional[list] = Field(None, max_length=30)
     internal_tell_manager: Optional[bool] = None    # §77
+    # §80
+    posting_channels: Optional[list] = Field(None, max_length=30)
+    panel_confirm_days: Optional[int] = Field(None, ge=0, le=14)
+    candidate_confirm_days: Optional[int] = Field(None, ge=0, le=14)
+    form_due_days: Optional[int] = Field(None, ge=0, le=14)
+    hire_question: Optional[Literal["four_levels", "yes_no"]] = None
+    regret_signatory: Optional[dict] = None         # {person_id, title}; {person_id: null}: none
 
 
 @router.get("/lookups")
@@ -91,9 +99,15 @@ def lookups(db: Session = Depends(get_db), user: Employee = Depends(hr_or_manage
             "reason_codes": rc.reason_codes(db)}                                       # §70
 
 
+def _settings_view(db: Session, values: dict) -> dict:
+    from app.services import recruit_regret
+    return {**values, "rating_sheet": rc.rating_sheet(db), "reason_codes": rc.reason_codes(db),
+            "regret_signatory": recruit_regret.signatory_view(db)}
+
+
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
-    return {**rc.settings_of(db), "rating_sheet": rc.rating_sheet(db), "reason_codes": rc.reason_codes(db)}
+    return _settings_view(db, rc.settings_of(db))
 
 
 @router.put("/settings")
@@ -105,10 +119,92 @@ def put_settings(body: SettingsIn, db: Session = Depends(get_db), user: Employee
         values["rating_sheet"] = rc.clean_rating_sheet(values["rating_sheet"])
     if "reason_codes" in values:
         values["reason_codes"] = rc.clean_reason_codes(db, values["reason_codes"])
+    if "posting_channels" in values:                                               # §80
+        values["posting_channels"] = rc.clean_posting_channels(values["posting_channels"])
+    before_signer = (rc.settings_of(db)["regret_signatory"] or {}).get("person_id")
+    if "regret_signatory" in values:
+        values["regret_signatory"] = rc.clean_regret_signatory(db, values["regret_signatory"])
     out = rc.save_settings(db, values)
+    signer = (values.get("regret_signatory") or {}).get("person_id") if "regret_signatory" in values else None
+    if signer and signer != before_signer and signer != user.id:      # §81: they save it from My Profile
+        from app.services import notification_service
+        notification_service.notify(db, signer, "You sign the regret letters",
+                                    "HR named you to sign the letters to applicants who were not selected. Draw "
+                                    "your signature once in My Profile; it goes on every regret letter.",
+                                    category="hiring", link="/my-profile#my-signature", created_by=user.id,
+                                    commit=False)
     log_action(db, "recruit_settings", user.id, out, resource_type="settings")
     db.commit()
-    return {**out, "rating_sheet": rc.rating_sheet(db), "reason_codes": rc.reason_codes(db)}
+    return _settings_view(db, out)
+
+
+class SignatureIn(BaseModel):
+    drawing: str = Field(..., min_length=20, max_length=420_000)
+
+
+@router.get("/regret-signature")
+def regret_signature(db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    """§80 D4: the saved signature, to see it in Hiring Settings."""
+    from fastapi.responses import Response
+
+    from app.services import recruit_regret
+    png = recruit_regret.signature_png(recruit_regret.signatory(db))
+    if png is None:
+        raise HTTPException(404, "No signature saved")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.put("/regret-signature")
+def save_regret_signature(body: SignatureIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    from app.services import candidates, recruit_regret
+    return recruit_regret.save_signature(db, user, candidates.drawing_bytes(body.drawing))
+
+
+@router.get("/regret-signature/mine")
+def my_regret_signature(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    """§81: am I the regret letters' signatory (anyone working here), and is my signature saved?"""
+    from app.services import recruit_regret
+    who = recruit_regret.signatory(db)
+    if not who or who["person_id"] != user.id:
+        return {"signatory": False}
+    return {"signatory": True, "name": who["name"], "title": who["title"], "has_signature": bool(who.get("signature")),
+            "signed_at": who.get("signed_at")}
+
+
+@router.get("/regret-signature/mine.png")
+def my_regret_signature_png(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from fastapi.responses import Response
+
+    from app.services import recruit_regret
+    who = recruit_regret.signatory(db)
+    png = recruit_regret.signature_png(who) if who and who["person_id"] == user.id else None
+    if png is None:
+        raise HTTPException(404, "No signature saved")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.put("/regret-signature/mine")
+def save_my_regret_signature(body: SignatureIn, db: Session = Depends(get_db),
+                             user: Employee = Depends(get_current_user)):
+    """§81: the signatory saves their own signature from My Profile (no HR access needed)."""
+    from app.services import candidates, recruit_regret
+    return recruit_regret.save_signature(db, user, candidates.drawing_bytes(body.drawing))
+
+
+@router.delete("/regret-signature/mine")
+def remove_my_regret_signature(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import recruit_regret
+    if (rc.settings_of(db)["regret_signatory"] or {}).get("person_id") != user.id:
+        raise HTTPException(403, "Only the signatory removes their own signature here")
+    return recruit_regret.save_signature(db, user, None)
+
+
+@router.delete("/regret-signature")
+def remove_regret_signature(db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    from app.services import recruit_regret
+    if ((rc.settings_of(db)["regret_signatory"] or {}).get("person_id") != user.id and hr_role(user) != "full"):
+        raise HTTPException(403, "Only the signatory or full HR removes the signature")
+    return recruit_regret.save_signature(db, user, None)
 
 
 # ─────────────────────────────────────────────── templates
@@ -759,6 +855,21 @@ class DecideIn(BaseModel):
     decision: Literal["shortlist", "reject"]
     reason_code: Optional[str] = Field(None, max_length=30)
     note: Optional[str] = Field(None, max_length=500)
+
+
+class SelectionCallIn(BaseModel):
+    called_on: date
+    called_by: int = Field(..., ge=1, le=2_147_483_647)
+    feedback: str = Field(..., max_length=1000)
+
+
+@router.post("/applications/{app_id}/selection-call")
+def selection_call(app_id: int, body: SelectionCallIn, db: Session = Depends(get_db),
+                   user: Employee = Depends(require_admin)):
+    """§80 D5: the call to the selected applicant before the offer (date, who called, the feedback given)."""
+    app = get_or_404(db, Application, app_id, "Application")
+    return apps_svc.application_view(db, apps_svc.record_selection_call(db, user, app, body.called_on, body.called_by,
+                                                                        body.feedback))
 
 
 @router.post("/applications/{app_id}/prescreen")

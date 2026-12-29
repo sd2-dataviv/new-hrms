@@ -36,7 +36,7 @@ from app.core.permissions import has_switch, hr_role_of
 
 PAY_FIELDS = frozenset({"monthly_salary", "pay_rate"})
 BANK_FIELDS = frozenset({"bank_account", "iban", "bank_ifsc"})
-TAX_ID_FIELDS = frozenset({"pan", "uan", "esic_ip", "pf_number"})
+TAX_ID_FIELDS = frozenset({"pan", "uan", "esic_ip", "pf_number", "trn", "nis_number"})   # §79: Jamaica too
 PERSONAL_FIELDS = frozenset({"date_of_birth", "gender", "address", "emergency_contact", "phone", "phone_personal",
                              "id_number", "aadhaar", "wps_person_id"})
 SENSITIVE = PAY_FIELDS | BANK_FIELDS | TAX_ID_FIELDS | PERSONAL_FIELDS

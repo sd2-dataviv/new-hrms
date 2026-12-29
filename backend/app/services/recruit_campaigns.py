@@ -102,10 +102,13 @@ def save(db: Session, hr: Employee, data: dict, c: RecruitCampaign | None = None
     if "budget" in data:
         c.budget = None if data["budget"] is None else round(float(data["budget"]), 2)
     if "channel_budget" in data:
+        from app.services.recruit_core import posting_channels
+        named = {c["name"].lower(): c["name"] for c in posting_channels(db)}      # §80 D1: by name too
         clean = {}
         for ch, amount in (data["channel_budget"] or {}).items():
-            if ch not in CHANNELS:
-                raise _err("channel_budget", f"Unknown channel: {str(ch)[:30]}")
+            ch = ch if ch in CHANNELS else named.get(str(ch).strip().lower())
+            if ch is None:
+                raise _err("channel_budget", "Unknown channel: a built-in one or one named in Hiring Settings")
             if amount is None:
                 continue
             if float(amount) < 0:
@@ -209,9 +212,10 @@ def numbers(db: Session, c: RecruitCampaign) -> dict:
         if p.currency and p.currency.upper() != c.currency.upper():
             other += 1
             continue
-        spend[p.channel] += float(p.cost)
+        spend[p.channel_name or p.channel] += float(p.cost)
     apps = db.query(Application).filter(Application.campaign_id == c.id).all()
     cands, done = rr._candidates(db, apps), rr._interviewed(db, apps)
+    names = rr.named_posts(db, apps)
     ever = {a for (a,) in db.query(ApplicationStageEvent.application_id).filter(
         ApplicationStageEvent.application_id.in_([a.id for a in apps] or [-1]),
         ApplicationStageEvent.to_stage.in_(SHORTLISTED))}
@@ -221,7 +225,7 @@ def numbers(db: Session, c: RecruitCampaign) -> dict:
         level = rr._level(a, done, cands)
         sl = level >= 2 or a.stage in SHORTLISTED or a.id in ever
         hi = level >= 4
-        row = by_source[a.source or "other"]
+        row = by_source[rr.source_of(a, names)]
         row["applications"] += 1
         row["shortlisted"] += int(sl)
         row["hired"] += int(hi)
@@ -318,7 +322,7 @@ def run_due(db: Session, today: date | None = None) -> dict:
                     kept.add(p.vacancy_id)
                     continue
                 close_post(db, p)
-                closed.append(f"{p.vacancy_id}:{p.channel}")
+                closed.append(f"{p.vacancy_id}:{p.channel_name or p.channel}")
         out["campaign_posts_closed"] += len(closed)
         logs.append(("campaign_ended", c, {"posts_closed": closed, "kept_for_other_campaigns": sorted(kept)}))
         who = c.owner_id or c.created_by

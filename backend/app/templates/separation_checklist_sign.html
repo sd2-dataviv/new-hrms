@@ -1,0 +1,42 @@
+<h2 style="text-align:center">EMPLOYEE SEPARATION CHECKLIST</h2>
+<table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:10px">
+  <tr><td style="border:0.5px solid #ccc;padding:4px;width:30%"><b>Employee</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ name }}{% if code %} ({{ code }}){% endif %}</td></tr>
+  <tr><td style="border:0.5px solid #ccc;padding:4px"><b>Job title</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ designation }}</td></tr>
+  <tr><td style="border:0.5px solid #ccc;padding:4px"><b>Department</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ department }}</td></tr>
+  <tr><td style="border:0.5px solid #ccc;padding:4px"><b>Reason for separation</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ kind }}</td></tr>
+  <tr><td style="border:0.5px solid #ccc;padding:4px"><b>Effective separation date</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ last_day }}</td></tr>
+  <tr><td style="border:0.5px solid #ccc;padding:4px"><b>Prepared by</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ hr_name }}, {{ today }}</td></tr>
+</table>
+
+<p><b>Company property returned</b></p>
+{% if returned or held %}
+<table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:10px">
+  <tr style="background:#eef2ff"><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Item</th><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Tag / serial</th><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Returned on</th><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Condition</th></tr>
+  {% for a in returned %}
+  <tr><td style="border:0.5px solid #ccc;padding:4px">{{ a.item }}</td><td style="border:0.5px solid #ccc;padding:4px">{{ a.tag }}{% if a.serial %} / {{ a.serial }}{% endif %}</td><td style="border:0.5px solid #ccc;padding:4px">{{ a.returned_on }}</td><td style="border:0.5px solid #ccc;padding:4px">{{ a.condition }}</td></tr>
+  {% endfor %}
+  {% for a in held %}
+  <tr><td style="border:0.5px solid #ccc;padding:4px">{{ a.item }}</td><td style="border:0.5px solid #ccc;padding:4px">{{ a.tag }}{% if a.serial %} / {{ a.serial }}{% endif %}</td><td style="border:0.5px solid #ccc;padding:4px"><b>Not returned</b></td><td style="border:0.5px solid #ccc;padding:4px">{{ a.status }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Nothing from the assets register.</p>
+{% endif %}
+
+<p><b>Clearance steps</b></p>
+{% if steps %}
+<table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:10px">
+  <tr style="background:#eef2ff"><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Step</th><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Who</th><th style="border:0.5px solid #ccc;padding:4px;text-align:left">State</th><th style="border:0.5px solid #ccc;padding:4px;text-align:left">Date</th></tr>
+  {% for s in steps %}
+  <tr><td style="border:0.5px solid #ccc;padding:4px">{{ s.title }}</td><td style="border:0.5px solid #ccc;padding:4px">{{ s.owner }}</td><td style="border:0.5px solid #ccc;padding:4px">{{ s.state }}</td><td style="border:0.5px solid #ccc;padding:4px">{{ s.date }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No clearance checklist for this exit.</p>
+{% endif %}
+
+{% if health_card %}<p><b>Health card:</b> {{ health_card }}</p>{% endif %}
+
+<p>I confirm that I have returned the company property shown above as returned, on the dates shown.</p>
+<p>{{ "{{signature:1}}" }}</p>
+<p>{{ name }}</p>

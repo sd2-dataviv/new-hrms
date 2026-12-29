@@ -224,3 +224,4 @@ from app.models.cctv import (CctvAction, CctvAlert, CctvCamera, CctvCameraOutage
                              CctvEvidence, CctvEvidenceAccess, CctvRule, CctvSource, CctvStaff, CctvZone)
 from app.models.recruit import JobTemplateProposal, JobTemplateVersion           # §77 (§66 phase 11)
 from app.models.privacy import PrivacyRequest                                     # §77
+from app.models.disclosure import DisclosureAnswer, DisclosureForm, DisclosureRound   # §80 D7

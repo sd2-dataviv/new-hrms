@@ -10,7 +10,7 @@ import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import EmptyState from '../../components/EmptyState'
 import { fmtDay, fmtWhen } from '../../components/journeyCommon'
-import { CHANNELS, ConfirmDialog, StatusBadge, cap } from '../../components/hiringCommon'
+import { ConfirmDialog, StatusBadge, channelLabel } from '../../components/hiringCommon'
 import { CAMPAIGN_KEYS, CampaignBadge, CampaignDialog } from './Campaigns'
 
 /* §78 K: one campaign: spend against budget per channel, applications by source, shortlisted, hired, cost per hire,
@@ -87,7 +87,7 @@ export default function CampaignPage() {
               <tbody className="divide-y divide-slate-100">
                 {n.channels.map((r) => (
                   <tr key={r.channel} data-testid={`campaign-channel-${r.channel}`}>
-                    <td className="px-4 py-2">{CHANNELS[r.channel] || cap(r.channel)}</td>
+                    <td className="px-4 py-2">{channelLabel(r.channel)}</td>
                     <td className="px-4 py-2 text-end tabular-nums">{r.budget == null ? '—' : money(r.budget, cur)}</td>
                     <td className={`px-4 py-2 text-end tabular-nums ${r.over ? 'font-medium text-red-700' : ''}`}>{money(r.spend, cur)}</td>
                     <td className="px-4 py-2 text-end tabular-nums">{r.left == null ? '—' : r.over ? `${money(-r.left, cur)} over` : money(r.left, cur)}</td>
@@ -109,7 +109,7 @@ export default function CampaignPage() {
               <tbody className="divide-y divide-slate-100">
                 {n.by_source.map((r) => (
                   <tr key={r.source}>
-                    <td className="px-4 py-2">{CHANNELS[r.source] || cap(r.source)}</td>
+                    <td className="px-4 py-2">{channelLabel(r.source)}</td>
                     <td className="px-4 py-2 text-end tabular-nums">{r.applications}</td>
                     <td className="px-4 py-2 text-end tabular-nums">{r.shortlisted}</td>
                     <td className="px-4 py-2 text-end tabular-nums">{r.hired}</td>

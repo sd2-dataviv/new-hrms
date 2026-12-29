@@ -16,7 +16,8 @@ Phase 13: exits.
   POST /exits/{id}/interview          the employee: {main_reason, ratings{...}, would_return, comments, anonymous}
   POST /exits/{id}/settlement         HR: F&F prefilled as a draft ({override} if clearance is open)
   POST /exits/{id}/letters            HR: relieving + experience letters, published
-  POST /exits/{id}/letters/{kind}     §77 HR: termination / labour_notice (HR's draft) / retirement / leaving_tax
+  POST /exits/{id}/letters/{kind}     §77 HR: termination / labour_notice (HR's draft) / retirement / leaving_tax;
+                                      §79 Jamaica: p45 / nis_contributions
   POST/GET /exits/{id}/resignation-letter   §77 the signed letter: the person while it is open, or HR
   POST /exits/{id}/end-access         HR: access off now (otherwise at the end of the last day); {urgent: true}:
                                       69: any approved exit, with tasks for IT, Security and Finance
@@ -25,6 +26,18 @@ Phase 13: exits.
   PUT  /exits/{id}/documents-posted   69 HR: {posted_on, address} (absconding)
   PUT  /exits/{id}/meeting            69 HR: {at, minutes, place, note, send}
   GET  /exits/alerts, POST /exits/alerts/{id}/close|start   69 HR: absent with no word, retirement due
+  §80 (phase 14):
+  PUT  /exits/alerts/{id}/confirmations/{manager|kin}   HR: who confirmed an absence, when and how
+  POST/DELETE/GET /exits/settings/counselling-file      HR: the counselling PDF shared with a redundancy
+  GET  /exits/interview-templates     HR: the SOP's exit interview form, to start from
+  POST /exits/{id}/pension-notice     HR (pay): {member_type, plan_number}: the notice, HR's draft; the statement due
+  POST /exits/{id}/checklist          HR: the separation checklist to the person, signed by e-sign
+  POST /exits/{id}/fixed-asset-notice HR: the assets returned, for Finance
+  POST /exits/{id}/counselling        HR: the counselling information to the person (again)
+  PUT  /exits/{id}/meetings/{manager|hr}   HR: a redundancy's two meetings
+  POST /exits/{id}/email-documents    HR: {to}: the final documents by e-mail
+  POST /exits/{id}/death-notice/show  HR: the notice in the feed and by e-mail to all staff
+  PUT  /exits/{id}/payee-split        HR (pay): {nominees: [{name, relation, share}]}: a death's F&F by shares
 """
 from datetime import date, datetime, timedelta
 from typing import Literal, Optional
@@ -50,6 +63,8 @@ LABELS = {
                 "family": "Family reasons", "health": "Health", "studies": "Studies", "manager": "My manager",
                 "workload": "Workload / hours", "culture": "Work culture", "retirement": "Retirement", "other": "Other"},
     "ratings": {"manager": "My manager", "pay": "Pay", "growth": "Growth", "workload": "Workload", "culture": "Culture"},
+    "confirm_how": {"phone": "Phone call", "email": "E-mail", "in_person": "In person",                    # §80
+                    "message": "Message (WhatsApp or SMS)", "letter": "Letter", "other": "Other"},
 }
 
 
@@ -76,7 +91,7 @@ class StartIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
     reports_to_id: Optional[int] = None
     confidential: bool = False                       # 69: termination, redundancy, not confirmed
-    notice_pay_days: int = Field(0, ge=0, le=365)    # 69: paid in lieu of notice
+    notice_pay_days: Optional[int] = Field(None, ge=0, le=365)   # 69: paid in lieu of notice; §79: none = the law's
     next_of_kin: Optional[KinIn] = None              # 69: default from the emergency contact (death, absconding)
 
 
@@ -104,6 +119,7 @@ class NoteIn(BaseModel):
 class InterviewIn(BaseModel):
     main_reason: Optional[Literal[REASONS]] = None
     ratings: dict = {}
+    answers: Optional[dict] = Field(None, max_length=30)   # §80: HR's form, by section
     would_return: Optional[bool] = None
     comments: Optional[str] = Field(None, max_length=2000)
     anonymous: bool = False
@@ -119,8 +135,33 @@ class SettingsIn(BaseModel):
     abandon_days: Optional[int] = None               # 69: 0 = off
     retirement_age: Optional[int] = None             # 69: 0 = none
     retirement_ages: Optional[dict[str, Optional[int]]] = None   # 69: per company id; null = the default
+    retirement_ages_by_gender: Optional[dict[str, Optional[dict[str, Optional[int]]]]] = None   # §79: {id: {male, female}}
     cover_months: Optional[dict[str, int]] = None    # 69: health cover after the last day, by kind
     welfare_amounts: Optional[dict[str, Optional[float]]] = None   # §77: per company id; 0 or null = none
+    pension_statement_days: Optional[int] = None     # §80: working days for the pension administrator's statement
+    interview_form: Optional[dict] = None            # §80: {} = the five ratings
+    counselling_text: Optional[str] = Field(None, max_length=8000)  # §80: checked to 4000 by the service
+
+
+class PensionIn(BaseModel):                          # §80
+    member_type: Optional[str] = Field(None, max_length=30)
+    plan_number: Optional[str] = Field(None, max_length=120)
+
+
+class ConfirmIn(BaseModel):                          # §80
+    name: str = Field(..., max_length=200)
+    relation: Optional[str] = Field(None, max_length=120)
+    at: datetime
+    how: str = Field(..., max_length=20)
+    note: Optional[str] = Field(None, max_length=600)
+
+
+class EmailDocsIn(BaseModel):                        # §80
+    to: Optional[str] = Field(None, max_length=200)
+
+
+class SplitIn(BaseModel):                            # §80
+    nominees: list[dict] = Field(default_factory=list, max_length=10)
 
 
 class PostedIn(BaseModel):
@@ -169,7 +210,9 @@ def _may_see(db: Session, user: Employee, c: ExitCase) -> bool:
 
 @router.get("/meta")
 def meta(_: Employee = Depends(get_current_user)):
-    return {"kinds": list(KINDS), "reasons": list(REASONS), "ratings": list(svc.INTERVIEW_RATINGS), "labels": LABELS}
+    from app.services import exit_details
+    return {"kinds": list(KINDS), "reasons": list(REASONS), "ratings": list(svc.INTERVIEW_RATINGS),
+            "labels": {**LABELS, "member_exit_types": exit_details.MEMBER_EXIT_TYPES}}          # §80
 
 
 @router.get("")
@@ -238,17 +281,57 @@ def suggestions(db: Session = Depends(get_db), _: Employee = Depends(require_adm
     return svc.suggestions(db)
 
 
+def _settings_out(s: dict) -> dict:
+    """§80: the counselling file without its stored name."""
+    f = (s.get("counselling") or {}).get("file")
+    return {**s, "counselling": {**s["counselling"],
+                                 "file": {k: f.get(k) for k in ("name", "size", "at")} if f else None}}
+
+
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
-    return svc.settings_of(db)
+    return _settings_out(svc.settings_of(db))
 
 
 @router.put("/settings")
 def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
-    out = svc.save_settings(db, payload.model_dump(exclude_none=True))
+    out = _settings_out(svc.save_settings(db, payload.model_dump(exclude_none=True)))
     log_action(db, "exit_settings_changed", current_user.id, out, request=request, resource_type="settings")
     return out
+
+
+@router.post("/settings/counselling-file")
+async def counselling_file(request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
+                           current_user: Employee = Depends(require_admin)):
+    """§80: a PDF (8 MB) shared with the counselling text; a new one replaces the old one."""
+    from app.services import exit_details, vault
+    data = await file.read(vault.MAX_FILE + 1)
+    return _settings_out(exit_details.save_counselling_file(db, current_user, file.filename, data, request))
+
+
+@router.delete("/settings/counselling-file")
+def counselling_file_remove(request: Request, db: Session = Depends(get_db),
+                            current_user: Employee = Depends(require_admin)):
+    from app.services import exit_details
+    return _settings_out(exit_details.save_counselling_file(db, current_user, None, None, request))
+
+
+@router.get("/settings/counselling-file")
+def counselling_file_get(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    from app.services import filestore, vault
+    f = svc.settings_of(db)["counselling"].get("file")
+    if not f:
+        raise HTTPException(404, "No counselling file")
+    return filestore.send(vault.path(f["stored"]), media_type=f.get("type"), filename=f.get("name"),
+                          headers={"Cache-Control": "no-store"})
+
+
+@router.get("/interview-templates")
+def interview_templates(_: Employee = Depends(require_admin)):
+    """§80: the SOP's exit interview form, for HR to start from."""
+    from app.services import exit_details
+    return [{"key": "sop", "name": "The SOP's Exit Interview Form (six sections)", "form": exit_details.SOP_INTERVIEW_FORM}]
 
 
 @router.get("/alerts")
@@ -270,6 +353,14 @@ def start_from_alert(aid: int, payload: AlertStartIn, request: Request, db: Sess
                      current_user: Employee = Depends(require_admin)):
     from app.services import exit_playbooks
     return exit_playbooks.start_from_alert(db, aid, current_user, payload.last_day, request)
+
+
+@router.put("/alerts/{aid}/confirmations/{who}")
+def confirm_alert(aid: int, who: Literal["manager", "kin"], payload: ConfirmIn, request: Request,
+                  db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    """§80: the manager or the next of kin confirmed the absence: who, when, how."""
+    from app.services import exit_playbooks
+    return exit_playbooks.save_confirmation(db, aid, current_user, who, payload.model_dump(), request)
 
 
 @router.get("/interviews/summary")
@@ -454,11 +545,11 @@ def letters(cid: int, request: Request, db: Session = Depends(get_db), current_u
 @router.post("/{cid}/letters/{kind}")
 def extra_letter(cid: int, kind: str, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
-    """§77: termination / labour_notice / retirement / leaving_tax (the last two carry pay: the pay area)."""
+    """§77: termination / labour_notice / retirement / leaving_tax; §79: p45 / nis_contributions (pay: the pay area)."""
     from app.core.dependencies import ensure_hr_area
     from app.services import exit_extras
     c = _case(db, cid, current_user)
-    if exit_extras.LETTER_KINDS.get(kind, (None, None, False))[2]:
+    if exit_extras.carries_pay(db, c, kind):
         ensure_hr_area(current_user, "pay", db, request)
     exit_extras.make_letter(db, c, current_user, kind, request=request)
     return svc.view(db, c, current_user)
@@ -505,4 +596,85 @@ def end_access(cid: int, request: Request, payload: Optional[EndAccessIn] = None
     svc.end_access(db, c, current_user)
     log_action(db, "exit_access_ended", current_user.id, {"exit_id": c.id}, request=request,
                resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+# ─────────────────────────────────────────────────────────────── §80 (phase 14): the SOP's details
+
+@router.post("/{cid}/pension-notice")
+def pension_notice(cid: int, payload: PensionIn, request: Request, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_admin)):
+    """The notice to the pension administrator (HR's draft, pay data: the pay area); the statement step is due."""
+    from app.core.dependencies import ensure_hr_area
+    from app.services import exit_details
+    c = _case(db, cid, current_user)
+    ensure_hr_area(current_user, "pay", db, request)
+    exit_details.pension_notice(db, c, current_user, payload.member_type, payload.plan_number, request)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/checklist")
+def separation_checklist(cid: int, request: Request, db: Session = Depends(get_db),
+                         current_user: Employee = Depends(require_admin)):
+    from app.services import exit_details
+    c = exit_details.send_checklist(db, _case(db, cid, current_user), current_user, request)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/fixed-asset-notice")
+def fixed_asset_notice(cid: int, request: Request, db: Session = Depends(get_db),
+                       current_user: Employee = Depends(require_admin)):
+    from app.services import exit_details
+    c = _case(db, cid, current_user)
+    exit_details.fixed_asset_notice(db, c, current_user, request)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/counselling")
+def counselling(cid: int, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_admin)):
+    from app.services import exit_details
+    c = _case(db, cid, current_user)
+    exit_details.share_counselling(db, c, current_user, request=request)
+    return svc.view(db, c, current_user)
+
+
+@router.put("/{cid}/meetings/{which}")
+def redundancy_meeting(cid: int, which: Literal["manager", "hr"], payload: MeetingIn, request: Request,
+                       db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    c = exit_playbooks.save_redundancy_meeting(db, _case(db, cid, current_user), current_user, which, payload.at,
+                                               payload.minutes, payload.place, payload.note, payload.send, request)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/email-documents")
+def email_documents(cid: int, payload: EmailDocsIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
+    """The final documents by e-mail to the address on file (or the one HR gives), as well as by post."""
+    from app.core.dependencies import ensure_hr_area
+    from app.services import exit_details
+    c = _case(db, cid, current_user)
+    if any(d.document_type in ("final_settlement_letter", "retirement_statement", "leaving_tax_statement", "p45",
+                               "nis_contribution_letter") for d in exit_details.final_documents(db, c)):
+        ensure_hr_area(current_user, "pay", db, request)
+    exit_details.email_documents(db, c, current_user, payload.to, request)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/death-notice/show")
+def show_death_notice(cid: int, request: Request, db: Session = Depends(get_db),
+                      current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    c = exit_playbooks.show_death_notice(db, _case(db, cid, current_user), current_user, request)
+    return svc.view(db, c, current_user)
+
+
+@router.put("/{cid}/payee-split")
+def payee_split(cid: int, payload: SplitIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_pay_hr)):
+    """A death's F&F paid to the nominees by their shares (empty: to the next of kin)."""
+    from app.services import exit_details
+    c = _case(db, cid, current_user)
+    exit_details.save_split(db, c, current_user, payload.nominees, request)
     return svc.view(db, c, current_user)

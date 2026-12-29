@@ -64,6 +64,7 @@ class ScheduleIn(BaseModel):
     interviewer_ids: Optional[list[int]] = None
     reception_ids: Optional[list[int]] = Field(None, max_length=10)      # §70
     notify: bool = True
+    notice_reason: Optional[str] = Field(None, max_length=300)           # §80 D2: inside the minimum notice
 
 
 class RescheduleIn(BaseModel):
@@ -75,6 +76,7 @@ class RescheduleIn(BaseModel):
     interviewer_ids: Optional[list[int]] = None
     reception_ids: Optional[list[int]] = Field(None, max_length=10)      # §70
     notify: bool = True
+    notice_reason: Optional[str] = Field(None, max_length=300)           # §80 D2
 
 
 class StatusIn(BaseModel):
@@ -296,6 +298,8 @@ def _view(db: Session, iv: Interview, user: Employee | None = None, tzs: dict | 
            # §70
            "reception_ids": iv.reception_ids or [], "panel_replies": iv.panel_replies or {},
            "confirmed_at": svc.iso(iv.confirmed_at), "form_submitted": app.form_submitted_at is not None}
+    from app.services import recruit_panel
+    out.update(recruit_panel.follow_view(db, iv))                     # §80 D2: reply-by, not confirmed, form due
     if user is not None:
         mine = svc.my_card(db, iv, user)
         out["may_score"] = svc.may_score(user, iv)
@@ -354,7 +358,8 @@ def list_interviews(from_: Optional[date] = Query(None, alias="from"), to: Optio
 def schedule_interview(payload: ScheduleIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     app = _application(db, payload.application_id)
     if payload.slot_id:
-        iv = svc.book(db, app, payload.slot_id, by="hr", hr_id=user.id, send=payload.notify)
+        iv = svc.book(db, app, payload.slot_id, by="hr", hr_id=user.id, send=payload.notify, warn=True,
+                      notice_reason=payload.notice_reason)
     else:
         if payload.starts_at is None:
             raise svc.field_error("starts_at", "Pick a time or an open slot")
@@ -364,7 +369,7 @@ def schedule_interview(payload: ScheduleIn, db: Session = Depends(get_db), user:
         iv = svc.schedule(db, app, round_no=n, starts_at=_utc(db, app.vacancy, payload.starts_at),
                           minutes=payload.minutes, mode=payload.mode, place=payload.place,
                           interviewer_ids=payload.interviewer_ids, hr_id=user.id, send=payload.notify,
-                          reception_ids=payload.reception_ids)
+                          reception_ids=payload.reception_ids, warn=True, notice_reason=payload.notice_reason)
     if payload.slot_id and payload.reception_ids is not None:
         from app.services import recruit_panel
         recruit_panel.set_reception(db, iv, payload.reception_ids)
@@ -627,7 +632,7 @@ def reschedule_interview(iid: int, payload: RescheduleIn, db: Session = Depends(
     iv = svc.reschedule(db, iv, starts_at=_utc(db, iv.application.vacancy, payload.starts_at), slot_id=payload.slot_id,
                         minutes=payload.minutes, mode=payload.mode, place=payload.place,
                         interviewer_ids=payload.interviewer_ids, hr_id=user.id, send=payload.notify,
-                        reception_ids=payload.reception_ids)
+                        reception_ids=payload.reception_ids, warn=True, notice_reason=payload.notice_reason)
     return _view(db, iv, user)
 
 
@@ -647,7 +652,8 @@ def get_scorecard(iid: int, db: Session = Depends(get_db), user: Employee = Depe
         raise HTTPException(403, "Only the interviewers on this interview, HR or the hiring manager see its scorecard")
     return {"interview": _view(db, iv, user), "criteria": svc.criteria_of(iv.application.vacancy, iv.round_no),
             "scorecard": svc.card_view(svc.my_card(db, iv, user)) if writer else None, "read_only": not writer,
-            "scorecards": svc.visible_cards(db, iv, user) if reader else []}
+            "scorecards": svc.visible_cards(db, iv, user) if reader else [],
+            "recommendations": list(rc.hire_choices(db))}                 # §80 D3
 
 
 @router.put("/{iid}/scorecard")
@@ -669,6 +675,7 @@ def get_interview(iid: int, db: Session = Depends(get_db), user: Employee = Depe
     out["scorecards"] = (svc.visible_cards(db, iv, user) if svc.may_read_cards(user, iv)
                          else [svc.card_view(mine)] if mine else [])
     out["criteria"] = svc.criteria_of(iv.application.vacancy, iv.round_no)
+    out["recommendations"] = list(rc.hire_choices(db))                      # §80 D3
     from app.services import recruit_panel                                  # §70: the candidate pack and the sheet
     out["pack"] = recruit_panel.pack_of(db, iv, user) if recruit_panel.may_open_pack(db, iv, user) else None
     out["sheet"] = recruit_panel.sheet_summary(db, iv)

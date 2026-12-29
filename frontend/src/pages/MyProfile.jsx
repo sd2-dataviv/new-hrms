@@ -12,6 +12,7 @@ import { fileProblem, FileButton } from '../components/vaultCommon'
 import CelebrationSettings from '../components/CelebrationSettings'   // Phase 16 B
 import { ConnectedApps } from '../components/aiApps'   // AI-3
 import CalendarFeeds from '../components/CalendarFeeds'   // roadmap 28 P
+import MySignatureCard from '../components/MySignatureCard'   // §81: the regret letters' signatory
 import PhoneNotifications from '../components/PhoneNotifications'   // roadmap 34 E1
 import ProfilePhoto from '../components/ProfilePhoto'
 import { useI18n } from '../i18n'
@@ -351,6 +352,7 @@ export default function MyProfile() {
       <CelebrationSettings />
       <PhoneNotifications />
       <CalendarFeeds />
+      <MySignatureCard />
       <ConnectedApps />
       <div className="flex flex-wrap gap-2 text-sm">
         <Link to="/directory" className="btn-secondary min-h-11 sm:min-h-0"><Contact size={15} aria-hidden="true" /> {t('profile.link.directory')}</Link>

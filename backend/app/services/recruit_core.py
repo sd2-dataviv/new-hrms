@@ -59,9 +59,29 @@ DEFAULTS = {
     "rating_sheet": None,         # {traits: [{key, label}], bands: [{label, min, max}]}; None: RATING_DEFAULT
     "reason_codes": None,         # [{code, label}]; None: REASON_DEFAULTS
     "internal_tell_manager": False,   # §77: an employee's internal application is told to their manager
+    # §80 (D1-D4)
+    "posting_channels": [],           # [{name, kind, run_days}]: HR's named channels (a newspaper, the intranet)
+    "panel_confirm_days": 2,          # each panel member replies this many days before the interview (0: off)
+    "candidate_confirm_days": 1,      # an unconfirmed candidate is reminded this many days before (0: off)
+    "form_due_days": 1,               # the application form is due this many days after booking (0: off)
+    "hire_question": "four_levels",   # the "would you hire?" answer: four_levels or yes_no (the SOP)
+    "regret_signatory": None,         # {person_id, title, signature, signed_at}; None: the rejecting user or HR
 }
-# §70: placeholder until the client's SOP list arrives (only "Exceptional 48-60" is from the SOP)
+# §80 D0: the client's SOP rating sheet (12 traits rated 1-5, total 60, five bands)
 RATING_DEFAULT = {
+    "traits": [{"key": k, "label": label} for k, label in (
+        ("education", "Education / Technical Qualification"), ("knowledge", "Job Knowledge"),
+        ("experience", "Work Experience"), ("communication", "Communication Skills"),
+        ("interest", "Interest in Position and Organisation"), ("motivation", "Motivation to Succeed"),
+        ("appearance", "Professional Appearance and Poise"), ("service", "Service Orientation"),
+        ("insight", "Insight / Alertness"), ("job_fit", "Job Fit / Personality"),
+        ("leadership", "Leadership / Supervisory Skills"), ("problem_solving", "Problem Solving / Initiative"))],
+    "bands": [{"label": "Exceptional", "min": 48, "max": 60}, {"label": "Exceeds Expectations", "min": 39, "max": 47},
+              {"label": "Meets Expectations", "min": 30, "max": 38}, {"label": "Below Expectations", "min": 21, "max": 29},
+              {"label": "Job Fit Not Demonstrated", "min": 12, "max": 20}],
+}
+# §70's placeholder: sheets started on it keep its bands
+RATING_2026_12 = {
     "traits": [{"key": k, "label": label} for k, label in (
         ("presentation", "Presentation and Manner"), ("communication", "Communication"),
         ("knowledge", "Job Knowledge"), ("experience", "Relevant Experience"), ("problem_solving", "Problem Solving"),
@@ -72,6 +92,7 @@ RATING_DEFAULT = {
               {"label": "Good", "min": 32, "max": 39}, {"label": "Fair", "min": 24, "max": 31},
               {"label": "Weak", "min": 12, "max": 23}],
 }
+HIRE_CHOICES = {"four_levels": ("strong_yes", "yes", "no", "strong_no"), "yes_no": ("yes", "no")}
 
 
 def settings_of(db: Session) -> dict:
@@ -236,6 +257,72 @@ def reason_codes(db: Session) -> list[dict]:
 def rating_sheet(db: Session) -> dict:
     """§70: the joint rating sheet's traits and bands."""
     return settings_of(db)["rating_sheet"] or RATING_DEFAULT
+
+
+def sheet_bands(db: Session, traits: list[dict] | None) -> list[dict]:
+    """§80 D0: the bands for a sheet; one started on §70's placeholder (no company list) keeps the placeholder's."""
+    saved = settings_of(db)["rating_sheet"]
+    if saved is None and [t.get("key") for t in traits or []] == [t["key"] for t in RATING_2026_12["traits"]]:
+        return RATING_2026_12["bands"]
+    return (saved or RATING_DEFAULT)["bands"]
+
+
+def hire_choices(db: Session) -> tuple[str, ...]:
+    """§80 D3: the answers to "would you hire?" (yes / no, or the four levels)."""
+    return HIRE_CHOICES.get(settings_of(db)["hire_question"], HIRE_CHOICES["four_levels"])
+
+
+def posting_channels(db: Session) -> list[dict]:
+    """§80 D1: HR's named channels."""
+    return [dict(c) for c in settings_of(db)["posting_channels"] or []]
+
+
+def clean_posting_channels(raw) -> list[dict]:
+    """§80 D1: up to 30 named channels, each name once, a kind and a default run (1-365 days, 7 if not given)."""
+    from app.models.recruit import CHANNEL_KINDS
+    if not isinstance(raw, list) or len(raw) > 30:
+        raise _field_err("posting_channels", "Up to 30 channels")
+    out, seen = [], set()
+    for i, c in enumerate(raw):
+        c = c if isinstance(c, dict) else {}
+        name = " ".join(str(c.get("name") or "").split())[:80]
+        if len(name) < 2:
+            raise _field_err(f"posting_channels.{i}.name", "Name the channel")
+        if name.lower() in seen:
+            raise _field_err(f"posting_channels.{i}.name", "Each channel once")
+        seen.add(name.lower())
+        kind = c.get("kind") or "other"
+        if kind not in CHANNEL_KINDS:
+            raise _field_err(f"posting_channels.{i}.kind", ", ".join(CHANNEL_KINDS))
+        try:
+            days = 7 if c.get("run_days") in (None, "") else int(c["run_days"])
+        except (TypeError, ValueError):
+            days = 0
+        if not 1 <= days <= 365:
+            raise _field_err(f"posting_channels.{i}.run_days", "1 to 365 days")
+        out.append({"name": name, "kind": kind, "run_days": days})
+    return out
+
+
+def clean_regret_signatory(db: Session, raw) -> dict | None:
+    """§80 D4: who signs regret letters (§81: anyone working here, an SVP too), with the title printed under their
+    name; their signature stays only while they stay the signatory."""
+    if raw is None or not (raw or {}).get("person_id"):
+        return None
+    try:
+        pid = int(raw["person_id"])
+    except (TypeError, ValueError):
+        raise _field_err("regret_signatory.person_id", "Choose a person") from None
+    p = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == pid).first()
+    if p is None or not p.is_active:
+        raise _field_err("regret_signatory.person_id", "Choose an active person")
+    title = " ".join(str(raw.get("title") or p.designation or "").split())[:100]
+    if len(title) < 2:
+        raise _field_err("regret_signatory.title", "Their title, as printed on the letter")
+    cur = settings_of(db)["regret_signatory"] or {}
+    keep = cur.get("person_id") == pid
+    return {"person_id": pid, "title": title, "signature": cur.get("signature") if keep else None,
+            "signed_at": cur.get("signed_at") if keep else None}
 
 
 def _field_err(field: str, msg: str) -> HTTPException:

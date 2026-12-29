@@ -1,0 +1,42 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}P24 EMPLOYER'S CERTIFICATE OF PAY AND TAX DEDUCTED{% endblock %}
+{% block subtitle %}<div class="subtitle">Year ended 31 December {{ year }} · amounts in {{ currency_label }}</div>{% endblock %}
+
+{% block extra_css %}table.info td.k { width: 22%; }{% endblock %}
+
+{% block content %}
+  <table class="info">
+    <tr><td class="k">Employer</td><td>{{ company.name }}</td>
+        <td class="k">Employee</td><td>{{ employee.name }}{% if employee.code %} ({{ employee.code }}){% endif %}</td></tr>
+    <tr><td class="k">Employer TRN</td><td>{{ employer.trn or "Not entered" }}</td>
+        <td class="k">Employee TRN</td><td>{{ employee.trn or "Not entered" }}</td></tr>
+    <tr><td class="k">Employer NIS</td><td>{{ employer.nis_employer or "Not entered" }}</td>
+        <td class="k">Employee NIS</td><td>{{ employee.nis_number or "Not entered" }}</td></tr>
+    <tr><td class="k">Employer NHT</td><td>{{ nht_employer or "Not entered" }}</td>
+        <td class="k">Position</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Employed</td><td colspan="3">{{ period }}</td></tr>
+  </table>
+
+  <table class="data">
+    <tr><th>Item</th><th class="num">Amount ({{ currency_label }})</th></tr>
+    <tr><td>Gross emoluments</td><td class="num">{{ r.gross|inr }}</td></tr>
+    <tr><td>Approved pension (employee)</td><td class="num">{{ r.pension_employee|inr }}</td></tr>
+    <tr><td>NIS (employee)</td><td class="num">{{ r.nis_employee|inr }}</td></tr>
+    <tr class="total"><td>Statutory income</td><td class="num">{{ r.statutory_income|inr }}</td></tr>
+    <tr><td>NHT (employee)</td><td class="num">{{ r.nht_employee|inr }}</td></tr>
+    <tr><td>Education Tax (employee)</td><td class="num">{{ r.edtax_employee|inr }}</td></tr>
+    <tr class="total"><td>Income tax deducted (PAYE)</td><td class="num">{{ r.paye|inr }}</td></tr>
+  </table>
+
+  <p>We certify that the pay above was paid to you in {{ year }} and that the NIS, NHT, Education Tax and income
+     tax shown were deducted from it and paid over to Tax Administration Jamaica. Keep this certificate: you need
+     it for an income tax return or a refund claim.</p>
+{% endblock %}
+
+{% block signature %}
+  <div class="sign-line" style="width:60%;">&nbsp;</div>
+  <b>{{ signer_name }}</b><br>
+  {{ signer_designation }}<br>
+  {{ company.name }}
+{% endblock %}

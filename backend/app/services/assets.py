@@ -26,7 +26,8 @@ from app.models.employee import Employee
 
 DEFAULT_CATEGORIES = [("Laptop", "LAP", 3, 1), ("Desktop", "DSK", 4, 2), ("Phone", "PHN", 2, 3), ("SIM card", "SIM", 0, 4),
                       ("Tablet", "TAB", 3, 5), ("Tool / equipment", "TOL", 5, 6), ("Vehicle", "VEH", 8, 7),
-                      ("Uniform set", "UNI", 1, 8), ("Access card", "ACC", 0, 9), ("Other", "OTH", 3, 10)]
+                      ("Uniform set", "UNI", 1, 8), ("Access card", "ACC", 0, 9), ("Other", "OTH", 3, 10),
+                      ("Parking pass", "PRK", 0, 11), ("Workspace", "WSP", 0, 12)]     # §80: lot / space, building / desk
 LABELS = {"in_stock": "In stock", "assigned": "Assigned", "in_repair": "In repair", "retired": "Retired", "lost": "Lost"}
 TAG = re.compile(r"^[A-Z0-9][A-Z0-9-]{1,29}$")
 SOON_DAYS = 30
@@ -53,7 +54,8 @@ def can_manage(user: Employee, cat: AssetCategory) -> bool:
 
 
 # 48 B5: the starter categories a journey owner (IT, Admin, Stores) hands over; a company's own go by name
-HANDS = {"it": ("laptop", "desktop", "phone", "sim card", "tablet"), "admin": ("access card", "vehicle"),
+HANDS = {"it": ("laptop", "desktop", "phone", "sim card", "tablet"),
+         "admin": ("access card", "vehicle", "parking pass", "workspace"),
          "stores": ("tool / equipment", "uniform set")}
 
 

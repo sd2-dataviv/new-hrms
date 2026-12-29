@@ -228,6 +228,8 @@ from app.routers import case_access as case_access_router  # noqa: E402  §78 C
 app.include_router(case_access_router.router, prefix="/api")
 from app.routers import succession as succession_router  # noqa: E402  §74
 app.include_router(succession_router.router, prefix="/api")
+from app.routers import disclosures as disclosures_router  # noqa: E402  §80 D7
+app.include_router(disclosures_router.router, prefix="/api")
 from app.routers import contract_wages as contract_wages_router  # noqa: E402  36 C
 app.include_router(contract_wages_router.router, prefix="/api")
 from app.routers import contract_registers as contract_registers_router  # noqa: E402  36 D
@@ -272,6 +274,8 @@ app.include_router(org.router,            prefix="/api")
 app.include_router(compliance.router,     prefix="/api")
 app.include_router(overtime.router,       prefix="/api")
 app.include_router(gulf.router,           prefix="/api")
+from app.routers import jamaica as jamaica_router  # noqa: E402  §79
+app.include_router(jamaica_router.router, prefix="/api")
 app.include_router(devices.router,        prefix="/api")
 app.include_router(devices.photos_router, prefix="/api")
 app.include_router(messaging.router,      prefix="/api")

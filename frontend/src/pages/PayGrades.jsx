@@ -25,6 +25,7 @@ function GradeForm({ grade, entities, onDone }) {
   const start = () => ({
     name: grade?.name || '', min_pay: grade?.min_pay ?? '', mid_pay: grade?.mid_pay ?? '', max_pay: grade?.max_pay ?? '',
     entity_id: grade?.entity_id ? String(grade.entity_id) : '', currency: grade?.currency || '',
+    level: grade?.level ?? '',
   })
   const [v, setV] = useState(start)
   const [first] = useState(start)
@@ -39,12 +40,13 @@ function GradeForm({ grade, entities, onDone }) {
       const body = {
         name: v.name.trim(), min_pay: Number(v.min_pay), mid_pay: Number(v.mid_pay), max_pay: Number(v.max_pay),
         entity_id: v.entity_id ? Number(v.entity_id) : null, currency: (v.currency || ent?.currency || 'INR').toUpperCase(),
+        level: String(v.level).trim() === '' ? null : Number(v.level),
       }
       return (id ? api.put(`/api/pay-grades/${id}`, body) : api.post('/api/pay-grades', body)).then((r) => r.data)
     },
     onSuccess: (g) => { toast.success(`${g.name} saved`); refresh(); onDone() },
     onError: (e) => {
-      const shown = ['name', 'min_pay', 'mid_pay', 'max_pay', 'entity_id', 'currency']
+      const shown = ['name', 'min_pay', 'mid_pay', 'max_pay', 'entity_id', 'currency', 'level']
       const x = splitErrors(e, shown, 'Could not save the grade')
       setErrs(x.fields)
       setFormErr(x.text)
@@ -60,6 +62,8 @@ function GradeForm({ grade, entities, onDone }) {
     if (v.currency.trim() && !CURRENCIES.includes(v.currency.trim().toUpperCase())) local.currency = `One of ${CURRENCIES.join(', ')}`
     if (!local.min_pay && !local.mid_pay && !local.max_pay && !(Number(v.min_pay) <= Number(v.mid_pay) && Number(v.mid_pay) <= Number(v.max_pay))) local.mid_pay = 'Minimum ≤ mid-point ≤ maximum'
     if (!local.mid_pay && Number(v.mid_pay) <= 0) local.mid_pay = 'The mid-point (more than 0)'
+    const lv = String(v.level).trim()
+    if (lv !== '' && !(/^\d{1,2}$/.test(lv))) local.level = 'A whole number from 0 to 99, or blank'
     if (Object.keys(local).length) { setErrs(local); focusFirst(local, (f) => gid(f, id)); return }
     save.mutate()
   }
@@ -87,6 +91,14 @@ function GradeForm({ grade, entities, onDone }) {
           <input id={gid('currency', id)} className="input min-h-11 sm:min-h-0 uppercase" maxLength={3} dir="ltr" value={v.currency} onChange={set('currency')} disabled={busy}
             placeholder={entities.find((e) => String(e.id) === v.entity_id)?.currency || 'INR'} {...errProps(gid('currency', id), errs.currency)} />
           <FieldError id={`${gid('currency', id)}-error`} text={errs.currency} />
+        </div>
+        <div>
+          <label htmlFor={gid('level', id)} className="label">Grade Level</label>
+          <input id={gid('level', id)} className="input min-h-11 sm:min-h-0" type="number" inputMode="numeric" min={0} max={99} step={1} dir="ltr"
+            value={v.level} onChange={set('level')} disabled={busy} placeholder="e.g. 7" data-testid="p14-onb-pg-level"
+            {...errProps(gid('level', id), errs.level)} aria-describedby={errs.level ? `${gid('level', id)}-error` : `${gid('level', id)}-help`} />
+          {errs.level ? <FieldError id={`${gid('level', id)}-error`} text={errs.level} />
+            : <p id={`${gid('level', id)}-help`} className="text-xs text-slate-500 mt-1">Higher = more senior. Used for rules like &quot;AVP and above&quot; (journey steps, disclosures). Blank: no level.</p>}
         </div>
         {FIELDS.map(([f, label]) => (
           <div key={f}>
@@ -168,7 +180,7 @@ export default function PayGrades() {
               <div className="flex flex-wrap items-start gap-2">
                 <div className="min-w-0 me-auto">
                   <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{g.name}</p>
-                  <p className="text-xs text-slate-500">{entName(g.entity_id) || 'All companies'} · {g.currency} · {g.people ?? 0} {g.people === 1 ? 'person' : 'people'}</p>
+                  <p className="text-xs text-slate-500">{entName(g.entity_id) || 'All companies'} · {g.currency} · {g.people ?? 0} {g.people === 1 ? 'person' : 'people'}{g.level != null && <> · <span data-testid={`p14-onb-pg-level-${g.id}`}>Level {g.level}</span></>}</p>
                 </div>
                 <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setEditing(g.id)} aria-label={`Edit ${g.name}`} data-testid={`pg-edit-${g.id}`}>
                   <Pencil size={14} aria-hidden="true" /> Edit

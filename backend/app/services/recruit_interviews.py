@@ -784,9 +784,10 @@ def _closed_check(app: Application, lang: str | None = None) -> None:
 
 
 def book(db: Session, application: Application, slot_id: int, by: str = "candidate", *, hr_id: int | None = None,
-         now: datetime | None = None, send: bool = True, lang: str | None = None) -> Interview:
+         now: datetime | None = None, send: bool = True, lang: str | None = None, warn: bool = False,
+         notice_reason: str | None = None) -> Interview:
     """Book (or move to) a slot. A candidate books their next round; HR any round of the job.
-    lang: the language of refusals (else the candidate's)."""
+    lang: the language of refusals (else the candidate's). warn: HR inside the notice is asked for a reason."""
     app, now = application, now or utcnow()
     lang = lang or app.applicant.language
     _closed_check(app, lang)
@@ -795,6 +796,7 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
         raise field_error("slot_id", t(lang, "slot_gone"), 404)
     if slot.starts_at <= now + (_notice(db) if by != "hr" else timedelta()):
         raise field_error("slot_id", t(lang, "slot_gone"), 409)
+    short = check_notice(db, slot.starts_at, now, notice_reason) if by == "hr" and warn else None
     if by != "hr" and slot.round_no != next_round(db, app):
         raise field_error("slot_id", t(lang, "slot_gone"), 409)
     r = round_of(app.vacancy, slot.round_no)
@@ -831,6 +833,8 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
     _skip_past_reminders(iv, now)
     db.flush()
     db.refresh(slot)
+    if short:
+        _log_short_notice(db, iv, short, hr_id)
     _after_booking(db, app, iv, key, hr_id)
     if send:
         notify(db, iv, key)
@@ -841,6 +845,27 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
 def _notice(db: Session) -> timedelta:
     from app.services import recruit_panel
     return recruit_panel.notice(db)
+
+
+def check_notice(db: Session, starts_at: datetime, now: datetime, reason: str | None) -> dict | None:
+    """§80 D2: HR inside the minimum notice is warned (409 short_notice); with a reason they go on (logged)."""
+    from app.core.errors import AppError
+    need = _notice(db)
+    if not need or starts_at - now >= need:
+        return None
+    hours = need.total_seconds() / 3600
+    left = max((starts_at - now).total_seconds() / 3600, 0)
+    why = " ".join((reason or "").split())[:300]
+    if len(why) < 3:
+        raise AppError(409, f"This is {left:.0f} hours ahead; the minimum notice is {hours:g} hours. Say why to "
+                            "go ahead.", code="short_notice")
+    return {"reason": why, "notice_hours": hours, "hours_ahead": round(left, 1)}
+
+
+def _log_short_notice(db: Session, iv: Interview, short: dict, hr_id: int | None) -> None:
+    from app.services.audit_service import log_action
+    log_action(db, "interview_short_notice", performed_by=hr_id, resource_type="interview", resource_id=iv.id,
+               details={**short, "application": iv.application_id, "at": iso(iv.starts_at)})
 
 
 def _after_panel(db: Session, iv: Interview, old_panel: list[int] | None, send: bool, hr_id: int | None) -> None:
@@ -866,7 +891,7 @@ def _after_booking(db: Session, app: Application, iv: Interview, key: str, hr_id
 def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetime, minutes: int | None = None,
              mode: str | None = None, place: str | None = None, interviewer_ids: list[int] | None = None,
              hr_id: int | None = None, now: datetime | None = None, send: bool = True,
-             reception_ids: list[int] | None = None) -> Interview:
+             reception_ids: list[int] | None = None, warn: bool = False, notice_reason: str | None = None) -> Interview:
     """HR puts an interview at a time of their choosing (no slot)."""
     _closed_check(app)
     now = now or utcnow()
@@ -874,6 +899,7 @@ def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetim
     if scheduled(db, app, round_no) is not None:
         raise HTTPException(409, "This round is already scheduled: change its time instead")
     _check_when(starts_at, now)
+    short = check_notice(db, starts_at, now, notice_reason) if warn else None
     ids = interviewer_ids if interviewer_ids is not None else r["interviewer_ids"]
     _check_people(db, ids)
     check_clash(db, ids, starts_at, minutes or r["minutes"], tz=vacancy_tz(db, app.vacancy))
@@ -888,6 +914,8 @@ def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetim
     _skip_past_reminders(iv, now)
     db.add(iv)
     db.flush()
+    if short:
+        _log_short_notice(db, iv, short, hr_id)
     _after_booking(db, app, iv, "interview_booked", hr_id)
     if send:
         notify(db, iv, "interview_booked")
@@ -898,7 +926,8 @@ def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetim
 def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None, slot_id: int | None = None,
                minutes: int | None = None, mode: str | None = None, place: str | None = None,
                interviewer_ids: list[int] | None = None, hr_id: int | None = None, now: datetime | None = None,
-               send: bool = True, reception_ids: list[int] | None = None) -> Interview:
+               send: bool = True, reception_ids: list[int] | None = None, warn: bool = False,
+               notice_reason: str | None = None) -> Interview:
     """A new time (counted as a reschedule) and / or other details."""
     if iv.status != "scheduled":
         raise HTTPException(409, f"This interview is {iv.status}")
@@ -907,7 +936,8 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
         slot = db.query(InterviewSlot).filter(InterviewSlot.id == slot_id).execution_options(skip_scope=True).first()
         if slot is not None and slot.round_no != iv.round_no:
             raise field_error("slot_id", "That time is for another round")
-        iv = book(db, iv.application, slot_id, by="hr", hr_id=hr_id, now=now, send=send)
+        iv = book(db, iv.application, slot_id, by="hr", hr_id=hr_id, now=now, send=send, warn=warn,
+                  notice_reason=notice_reason)
         if reception_ids is not None:                                   # §70: reception on an open time too
             from app.services import recruit_panel
             recruit_panel.set_reception(db, iv, reception_ids)
@@ -915,8 +945,10 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
         return iv
     moved = False
     new_at = starts_at if starts_at is not None and starts_at != iv.starts_at else None
+    short = None
     if new_at is not None:
         _check_when(new_at, now)
+        short = check_notice(db, new_at, now, notice_reason) if warn else None
     if new_at is not None or minutes or interviewer_ids is not None:
         check_clash(db, interviewer_ids if interviewer_ids is not None else iv.interviewer_ids, new_at or iv.starts_at,
                     minutes or iv.minutes, tz=vacancy_tz(db, iv.application.vacancy), except_id=iv.id,
@@ -945,6 +977,8 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
     from app.services.audit_service import log_action
     log_action(db, "interview_changed", performed_by=hr_id, resource_type="interview", resource_id=iv.id,
                details={"moved": moved, "at": iso(iv.starts_at)})
+    if short:
+        _log_short_notice(db, iv, short, hr_id)
     db.commit()
     if moved and send:
         notify(db, iv, "interview_moved")
@@ -1072,8 +1106,9 @@ def close_drives(db: Session, now: datetime | None = None) -> dict:
 
 
 def run(db: Session, now: datetime | None = None) -> dict:
-    from app.services import recruit_channels, recruit_regret
-    out = {"reminders": send_reminders(db, now), **close_drives(db, now)}
+    from app.services import recruit_channels, recruit_panel, recruit_regret
+    follow = recruit_panel.follow_ups(db, now)                       # §80 D2: before the day-before reminder
+    out = {"reminders": send_reminders(db, now), **close_drives(db, now), **follow}
     out.update(recruit_channels.close_due_posts(db))                # §70: posts past their run or closing date
     from app.services import recruit_campaigns                       # §78 K: campaigns start and end by date
     out.update(recruit_campaigns.run_due(db))
@@ -1141,8 +1176,9 @@ def save_scorecard(db: Session, iv: Interview, user: Employee, *, ratings: list[
                       "note": (r.get("note") or "")[:500] or None})
     if overall is not None and not 1 <= overall <= 5:
         raise field_error("overall", "1 to 5")
-    if recommendation is not None and recommendation not in RECOMMENDATIONS:
-        raise field_error("recommendation", ", ".join(RECOMMENDATIONS))
+    choices = rc.hire_choices(db)                                   # §80 D3: yes / no, or the four levels
+    if recommendation is not None and recommendation not in choices:
+        raise field_error("recommendation", ", ".join(choices))
     if submit and (overall is None or recommendation is None):
         raise field_error("overall" if overall is None else "recommendation", "Needed to submit")
     sc = mine

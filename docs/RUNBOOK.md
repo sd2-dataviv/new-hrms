@@ -275,6 +275,17 @@ Edit `backend/.env`, then `./deploy/hrms.sh up -d` (recreates the containers tha
 | `SYSTEM_ROOT_EMAIL` | the root's email | the first root |
 | Messaging | Twilio / Meta keys entered on *Messaging*; DLT for India SMS; approved WhatsApp templates | real WhatsApp and SMS |
 
+### 13a. The client's SOP settings (roadmap §82)
+
+After an update that brings §82, set the Supreme Ventures SOP values (hiring, probation, onboarding steps, exit
+interview form, retirement ages, yearly disclosures) in one step. A dry run first; nothing is saved without `--apply`:
+
+    ./deploy/hrms.sh exec backend python scripts/sop_settings.py
+    ./deploy/hrms.sh exec backend python scripts/sop_settings.py --apply --by <full-HR person's email>
+
+Add `--entity <id or name>` when there is not exactly one Jamaican company. Each area is in the audit log under the
+`--by` person; running it again changes nothing. What is set: `docs/plans/2026-12-29-p16-sop-settings.md`.
+
 ## 14. Live video from a site gateway
 
 HR's live camera views pass through the HRMS by default (*Through the HRMS*). To keep video out of the HRMS, run a

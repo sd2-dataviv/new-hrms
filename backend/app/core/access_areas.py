@@ -39,7 +39,8 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                  "/api/payouts", "/api/payees", "/api/tax", "/api/benchmarks", "/api/agencies", "/api/incentives")),
     "expenses": ("Expenses", "Claims and reimbursements", ("/api/expenses",)),
     "compliance": ("Compliance", "Statutory files, dues and challans, PT and LWF, minimum wages, Gulf WPS, "
-                   "contract labour", ("/api/compliance", "/api/gulf", "/api/contract-labour")),
+                   "contract labour", ("/api/compliance", "/api/gulf", "/api/contract-labour",
+                                       "/api/jamaica")),                  # §79
     "benefits": ("Benefits", "Plans and enrolment", ("/api/benefits",)),
     "documents": ("Documents", "Letters, vault, e-sign and agreements",
                   ("/api/documents", "/api/vault", "/api/agreements", "/api/esign")),
@@ -50,6 +51,8 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                      "/api/reviews", "/api/one-on-ones", "/api/tasks", "/api/leaderboards", "/api/kpi-updates")),
     "succession": ("Succession", "Critical roles, successor slates and talent reviews (restricted: §74)",
                    ("/api/succession",)),
+    "disclosures": ("Disclosures", "Yearly disclosure forms and people's answers (restricted: §80)",
+                    ("/api/disclosures",)),
     "learning": ("Learning and surveys", "Courses, rules, surveys, HR policies, the feed",
                  ("/api/learning", "/api/surveys", "/api/hr-policies", "/api/feed")),
     "helpdesk": ("Helpdesk", "Other people's tickets, helpdesk set-up", ("/api/help",)),
@@ -101,7 +104,8 @@ _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"
 # a POST that reads and hands over a file (a report export)
 _FILE_POST = re.compile(r"^/api/(report-builder/(run|builtin/[^/]+/run)|compliance/draft-report)$")
 # a GET that hands over a file (the same rule the export log uses)
-_FILE = re.compile(r"(\.(xlsx|xls|csv|pdf|txt|zip|sif|json)$)|-sif$|/(export|download|file|files|proof|preboarding)(/|$)")
+_FILE = re.compile(r"(\.(xlsx|xls|csv|pdf|txt|zip|sif|json)$)|-sif$|/(export|download|file|files|proof|preboarding)(/|$)"
+                   r"|/jamaica/p24/\d+$")                          # §79: the P24 preview is a PDF
 _SAFE = frozenset({"GET", "HEAD", "OPTIONS"})
 
 _PREFIXES = sorted(((p, k) for k, (_, _, ps) in AREAS.items() for p in ps), key=lambda x: -len(x[0]))
@@ -160,3 +164,4 @@ TEMPLATES: dict[str, dict] = {
 }
 for _t in ("assistant", "payroll", "auditor"):                 # §74: succession is full HR's unless given
     TEMPLATES[_t]["areas"].pop("succession", None)
+    TEMPLATES[_t]["areas"].pop("disclosures", None)            # §80: and so are disclosures

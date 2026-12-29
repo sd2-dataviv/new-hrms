@@ -544,6 +544,9 @@ def _journeys_job():
         from app.services import joiner_documents
         jd = joiner_documents.run_daily(db)                             # Phase 5: overdue joiner documents
         out["joiner_documents"] = jd if any(jd.values()) else 0
+        from app.services import disclosures
+        dc = disclosures.run_daily(db)                                  # §80 D7: yearly rounds, joiners, reminders
+        out["disclosures"] = dc if any(dc.values()) else 0
         if any(out.values()):
             print(f"[SCHEDULER] Journeys: {out}")
     finally:

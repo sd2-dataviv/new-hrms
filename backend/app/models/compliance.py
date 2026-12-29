@@ -21,9 +21,9 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 STATUTORY_KINDS = ("pt", "lwf")
-DEDUCTION_KINDS = ("canteen", "uniform", "fine", "damage", "other")
+DEDUCTION_KINDS = ("canteen", "uniform", "fine", "damage", "other", "shortage")   # §80: a cashier's shortage
 DEDUCTION_LABELS = {"canteen": "Canteen", "uniform": "Uniform", "fine": "Fine", "damage": "Damage or loss",
-                    "other": "Other"}
+                    "other": "Other", "shortage": "Cash shortage"}
 LOAN_KINDS = ("advance", "loan")
 SETTLEMENT_REASONS = ("resignation", "termination", "retirement", "death", "end_of_contract", "other")
 
@@ -82,6 +82,9 @@ class EmployeeStatutory(Base):
     iban              = Column(SealedString(200), nullable=True)
     bank_routing_code = Column(String(9), nullable=True)
     bank_changed_at   = Column(DateTime, nullable=True)     # Phase 14 F: payroll flags a change in the month
+    # §79 (Jamaica): the Taxpayer Registration Number (9 digits) and the NIS number, sealed like PAN and UAN
+    trn               = Column(SealedString(200), nullable=True)
+    nis_number        = Column(SealedString(200), nullable=True)
     # Roadmap 26 A: the RazorpayX contact / fund account made for this bank account (again when it changes)
     rzp_contact_id      = Column(String(40), nullable=True)
     rzp_fund_account_id = Column(String(40), nullable=True)

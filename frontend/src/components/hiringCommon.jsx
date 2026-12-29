@@ -61,6 +61,8 @@ const TONES = {
 }
 
 export const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1).replace(/_/g, ' ') : '')
+// §80 D1: a built-in channel's label; a channel HR named (e.g. "Sunday Gleaner") as typed
+export const channelLabel = (k) => CHANNELS[k] || (/^[a-z0-9_]+$/.test(String(k || '')) ? cap(k) : String(k || ''))
 export const numOrNull = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v))
 export const idOrNull = (v) => (v ? Number(v) : null)
 export const csv = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean)

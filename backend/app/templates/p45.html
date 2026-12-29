@@ -1,0 +1,71 @@
+{% extends "_base_letter.html" %}
+
+{% block extra_css %}
+  table.data.months th, table.data.months td { font-size: 8pt; padding: 3pt 4pt; }
+{% endblock %}
+
+{% block title %}P45 &mdash; EMPLOYER'S CERTIFICATE OF PAY AND TAX DEDUCTED ON LEAVING{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }} &middot; Year {{ (p45 or {}).year }}{% endblock %}
+
+{% block content %}
+  {% set p = p45 or {} %}
+  {% set t = p.totals or {} %}
+  <table class="info">
+    <tr><td class="k">Employer</td><td>{{ company.name }}</td></tr>
+    <tr><td class="k">Employer TRN</td><td>{{ employer_trn or "Not entered" }}</td></tr>
+    <tr><td class="k">NIS employer number</td><td>{{ employer_nis or "Not entered" }}</td></tr>
+  </table>
+
+  <table class="info">
+    <tr><td class="k">Employee</td><td>{{ employee.name }}{% if employee.code %} ({{ employee.code }}){% endif %}</td></tr>
+    <tr><td class="k">Employee TRN</td><td>{{ trn or "Not entered" }}</td></tr>
+    <tr><td class="k">NIS number</td><td>{{ nis_number or "Not entered" }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Joined on</td><td>{{ employee.join_date }}</td></tr>
+    <tr><td class="k">Last working day</td><td>{{ last_working_day }}</td></tr>
+    <tr><td class="k">Period of this certificate</td><td>{{ p.period_from }} to {{ last_working_day }}</td></tr>
+  </table>
+
+  <p><b>Pay and deductions in the period</b> ({{ currency_label }})</p>
+  <table class="data">
+    <tr><th>Item</th><th class="num">Amount</th></tr>
+    <tr><td>Gross emoluments</td><td class="num">{{ t.gross }}</td></tr>
+    <tr><td>Approved pension contributions</td><td class="num">{{ t.pension_employee }}</td></tr>
+    <tr><td>Statutory income</td><td class="num">{{ t.statutory_income }}</td></tr>
+    <tr><td>NIS (employee)</td><td class="num">{{ t.nis_employee }}</td></tr>
+    <tr><td>NHT (employee)</td><td class="num">{{ t.nht_employee }}</td></tr>
+    <tr><td>Education Tax (employee)</td><td class="num">{{ t.edtax_employee }}</td></tr>
+    <tr class="total"><td>PAYE income tax deducted</td><td class="num">{{ t.paye }}</td></tr>
+  </table>
+
+  {% if p.months %}
+  <p><b>By month</b> (final payslips)</p>
+  <table class="data months">
+    <tr><th>Month</th><th class="num">Gross</th><th class="num">Pension</th><th class="num">Statutory income</th>
+        <th class="num">NIS</th><th class="num">NHT</th><th class="num">Education Tax</th><th class="num">PAYE</th></tr>
+    {% for m in p.months %}
+    <tr><td>{{ m.month }}</td><td class="num">{{ m.gross }}</td><td class="num">{{ m.pension_employee }}</td>
+        <td class="num">{{ m.statutory_income }}</td><td class="num">{{ m.nis_employee }}</td><td class="num">{{ m.nht_employee }}</td>
+        <td class="num">{{ m.edtax_employee }}</td><td class="num">{{ m.paye }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>No final payslip in {{ p.year }} up to the last working day.</p>
+  {% endif %}
+
+  {% if p.last_month_open %}
+  <div class="note">The payslip for {{ p.last_month_open }} is not final yet: this certificate is made again once that
+    month's payroll is final.</div>
+  {% endif %}
+
+  <div class="note">Two copies of this certificate are given to the employee: one to keep and one for their next
+    employer. The employer files the leaving details on TAJ e-Services.</div>
+{% endblock %}
+
+{% block signature %}
+  <p style="margin-top:20pt;">Certified correct for the employer,</p>
+  <div class="sign-line" style="width:60%;">&nbsp;</div>
+  <b>{{ signer_name or manager_name }}</b><br>
+  {{ signer_designation or manager_designation }}<br>
+  {{ company.name }}
+{% endblock %}

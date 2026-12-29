@@ -204,11 +204,11 @@ def test_the_joint_sheet_totals_out_of_60_and_is_final_when_the_whole_panel_sign
     with pytest.raises(HTTPException) as e:
         rp.sign(db, iv, s.i1, None)
     assert e.value.status_code == 409
-    sh = rp.save_sheet(db, iv, s.i1, ratings=all_rated(4, presentation=5), comments="Strong on setup",
+    sh = rp.save_sheet(db, iv, s.i1, ratings=all_rated(4, education=5), comments="Strong on setup",
                        recommendation="yes", version=None)
     assert (sh.total, sh.band, sh.max_total) == (49, "Exceptional", 60)
     with pytest.raises(HTTPException) as e:
-        rp.save_sheet(db, iv, s.i1, ratings=[{"trait": "presentation", "score": 6}], comments=None,
+        rp.save_sheet(db, iv, s.i1, ratings=[{"trait": "education", "score": 6}], comments=None,
                       recommendation=None, version=sh.version)
     assert e.value.status_code == 422
     with pytest.raises(HTTPException) as e:
@@ -239,7 +239,7 @@ def test_a_change_after_a_signature_clears_it_and_a_panel_change_reopens(db):
     iv = held(db, s)
     sh = rp.save_sheet(db, iv, s.i1, ratings=all_rated(3), comments=None, recommendation="yes", version=None)
     rp.sign(db, iv, s.i1, sh.version)
-    sh = rp.save_sheet(db, iv, s.hr, ratings=all_rated(3, teamwork=2), comments=None, recommendation="yes",
+    sh = rp.save_sheet(db, iv, s.hr, ratings=all_rated(3, service=2), comments=None, recommendation="yes",
                        version=sh.version)
     assert sh.signatures == [] and db.query(AuditLog).filter_by(action="panel_sheet_unsigned").count() == 1
     rp.sign(db, iv, s.i1, sh.version)
