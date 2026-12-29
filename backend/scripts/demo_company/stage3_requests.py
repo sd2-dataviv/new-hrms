@@ -1,5 +1,5 @@
 """
-Stage 3: employee-side requests, documents and vendor invoices for Shreeji Auto Components (stack 5195, API only).
+Stage 3: employee-side requests, documents and vendor invoices for Shreeji Auto Components (a test stack, API only).
 
   .venv/Scripts/python -m scripts.demo_company.stage3_requests            all features (done ones are skipped)
   .venv/Scripts/python -m scripts.demo_company.stage3_requests expenses tax    only these

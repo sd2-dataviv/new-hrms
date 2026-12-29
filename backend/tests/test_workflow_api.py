@@ -1,8 +1,8 @@
 """Phase 10 B and C over HTTP: the inbox, search, custom fields, delegation,
 approval SLAs and automations.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_workflow_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_workflow_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_workflow_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_workflow_api.py
 
 Each test makes its own people (and retires them); custom fields made here are
 optional and switched off at the end, so other tests' employee creates are untouched.

@@ -8,7 +8,7 @@ import pytest
 from conftest import auth
 
 # Every type the system claims to support must actually render.
-# The backend container the stored PDFs live in (docker-compose.e2e.yml: hrms-e2e-backend-1).
+# The backend container the stored PDFs live in (e.g. hrms-runs-backend-1, scripts/e2e_stack.sh).
 BACKEND_CONTAINER = os.environ.get("HR_BACKEND_CONTAINER", "hr-backend")
 
 ALL_TYPES = [

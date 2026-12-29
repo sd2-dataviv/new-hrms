@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$ROOT/docs/compliance/scans/$(date +%Y-%m-%d)}"
 BACKEND_IMAGE="${BACKEND_IMAGE:-hr-backend:e2e2}"
 FRONTEND_IMAGE="${FRONTEND_IMAGE:-hr-frontend:e2e2}"
-ZAP_TARGET="${ZAP_TARGET:-http://host.docker.internal:5195}"
+ZAP_TARGET="${ZAP_TARGET:-http://host.docker.internal:5205}"
 SECSCAN_VENV="${SECSCAN_VENV:-$HOME/.cache/hrms-secscan-venv}"
 SKIP="${SKIP:-}"
 TRIVY_IMG=aquasec/trivy:latest
@@ -36,8 +36,8 @@ trap 'rm -rf "$TMPD"; docker rm -f hrms-zap-baseline >/dev/null 2>&1 || true' EX
 
 # Only the local test stack may be scanned by ZAP.
 case "$ZAP_TARGET" in
-  http://host.docker.internal:5195|http://host.docker.internal:5195/) ;;
-  *) echo "ZAP_TARGET must be the local test stack http://host.docker.internal:5195" >&2; exit 2;;
+  http://host.docker.internal:5205|http://host.docker.internal:5205/) ;;
+  *) echo "ZAP_TARGET must be the automated test stack http://host.docker.internal:5205" >&2; exit 2;;
 esac
 
 log "out=$OUT backend=$BACKEND_IMAGE frontend=$FRONTEND_IMAGE"
@@ -128,7 +128,7 @@ fi
 if ! skip zap; then
   log "ZAP baseline (passive, 2 min spider) on $ZAP_TARGET"
   docker run --rm --name hrms-zap-baseline -v "$O":/zap/wrk:rw $ZAP_IMG zap-baseline.py -t "$ZAP_TARGET" -m 2 -I \
-    -J zap-baseline-5195.json -r zap-baseline-5195.html -w zap-baseline-5195.md >>"$LOG" 2>&1
+    -J zap-baseline-5205.json -r zap-baseline-5205.html -w zap-baseline-5205.md >>"$LOG" 2>&1
 fi
 
 log "scanner image sizes:"

@@ -205,7 +205,7 @@ _root_used = []
 def _root_box(state: str) -> str:
     import subprocess
     if BACKEND_CONTAINER == "hrms-e2e-backend-1":
-        pytest.skip("never makes a root on the client's live stack (5185)")
+        pytest.skip("never makes a root on the client's live stack")
     try:
         out = subprocess.run(["docker", "exec", "-w", "/app", BACKEND_CONTAINER, "python", "-c", _ROOT, ROOT_EMAIL, state],
                              capture_output=True, text=True, timeout=60)

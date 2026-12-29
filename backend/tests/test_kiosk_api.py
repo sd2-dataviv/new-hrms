@@ -1,8 +1,8 @@
 """Phase 4 B + C: tablet kiosks and liveness over HTTP against the running stack
 with the face stub (docker-compose.e2e.yml).
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_kiosk_api.py            # all roles
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_kiosk_api.py  # HR-only portal
+    HR_API_URL=http://localhost:8051 pytest tests/test_kiosk_api.py            # all roles
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_kiosk_api.py  # HR-only portal
 
 Each test makes its own site, employee and kiosk. The stub recognises a photo
 whose bytes are "FACE:<email>[:<score>[:<liveness>]]".

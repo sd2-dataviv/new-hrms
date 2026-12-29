@@ -1,8 +1,8 @@
 """Phase 14 E over HTTP: the person's declaration (regime lock, rent PAN rule), proofs and HR's review,
 who sees what, the settings and rules, and the year-end downloads.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_tax_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_tax_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_tax_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_tax_api.py
 """
 import uuid
 

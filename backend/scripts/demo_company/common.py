@@ -3,8 +3,8 @@ Shared helpers for the demo-company stages. Everything goes through the HTTP API
 
 Run any stage from backend/:  .venv/Scripts/python -m scripts.demo_company.<stage_module>
 
-  API                     base URL: env DEMO_API, default http://127.0.0.1:8041/api (stack 5195 only)
-  FILES_DIR               C:\\Users\\Abhishek\\Downloads\\HRMS-5195-test-files (env DEMO_FILES overrides)
+  API                     base URL: env DEMO_API, default http://127.0.0.1:8051/api (the automated stack 5205)
+  FILES_DIR               ~/HRMS-test-files (env DEMO_FILES overrides)
   folder(name)            FILES_DIR/<name>, created; e.g. folder("imports")
   ADMIN, PASSWORD         ("admin@company.com", "admin123"); the common password of demo people: Shreeji@2026
 
@@ -36,7 +36,7 @@ from pathlib import Path
 import httpx
 
 API = os.environ.get("DEMO_API", "http://127.0.0.1:8041/api").rstrip("/")
-FILES_DIR = Path(os.environ.get("DEMO_FILES", r"C:\Users\Abhishek\Downloads\HRMS-5195-test-files"))
+FILES_DIR = Path(os.environ.get("DEMO_FILES", str(Path.home() / "HRMS-test-files")))
 STATE_FILE = FILES_DIR / "state.json"
 ADMIN = ("admin@company.com", "admin123")
 PASSWORD = "Shreeji@2026"

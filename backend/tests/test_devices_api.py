@@ -1,10 +1,10 @@
 """Phase 7 A over HTTP: cameras on the (stub) face model, entry / exit punches
 from the webhook, a camera going offline, unknown faces, a ZKTeco machine.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_devices_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_devices_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_devices_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_devices_api.py
 
-Uses the e2e stack's face stub (FACE_STUB_URL, default http://localhost:9031) and
+Uses the e2e stack's face stub (FACE_STUB_URL, default http://localhost:9051) and
 its webhook secret. Attendance is for today, for people this test makes.
 """
 import base64
@@ -17,7 +17,7 @@ import pytest
 
 from conftest import auth, do_login, unique_name
 
-STUB = os.getenv("FACE_STUB_URL", "http://localhost:9031")
+STUB = os.getenv("FACE_STUB_URL", "http://localhost:9051")
 SECRET = os.getenv("E2E_WEBHOOK_SECRET", "e2e-webhook-secret")
 JPEG = base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 100).decode()
 

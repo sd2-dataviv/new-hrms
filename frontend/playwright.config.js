@@ -1,4 +1,4 @@
-// End-to-end tests against the suites' own stack (project hrms-runs, never 5195 or 5185):
+// End-to-end tests against the suites' own stack (project hrms-runs, never the client's live company):
 //   scripts/e2e_stack.sh test <specs>     (from the repo root; sets the variables below)
 // E2E_BASE_URL / E2E_API_URL / E2E_FACE_STUB_URL override the defaults.
 // To watch a run (2026-11-21), all optional:

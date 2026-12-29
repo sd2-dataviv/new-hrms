@@ -1,5 +1,5 @@
 """
-Stage 2: two months of attendance for Shreeji Auto Components on stack 5195 (1 Oct - 30 Nov 2026), through the
+Stage 2: two months of attendance for Shreeji Auto Components on a test stack (1 Oct - 30 Nov 2026), through the
 HTTP API and the device protocols only.
 
 Run from backend/:  .venv/Scripts/python -m scripts.demo_company.stage2_attendance
@@ -1077,7 +1077,7 @@ def code_findings():
         {"effect": "day D: no check-out (missed out-punch); day D+1: check-in 00:30, so the whole D+1 counts from "
                    "00:30 (about 21 h worked, huge overtime) and D's overtime is lost"},
         "A punch shortly after a shift's end (within NIGHT_SHIFT_BUFFER) belongs to that shift for any shift whose "
-        "overtime can cross midnight, not only night shifts. Not reproduced on 5195: stage 2 caps B-shift overtime "
+        "overtime can cross midnight, not only night shifts. Not reproduced on the test stack: stage 2 caps B-shift overtime "
         "before midnight.")
     bug(STAGE, "After a night-shift week, a Monday morning check-in is filed under the Sunday off day",
         {"code": "backend/app/services/shift_service.py ShiftResolver.shift_day (NIGHT_SHIFT_BUFFER = 4 h)",

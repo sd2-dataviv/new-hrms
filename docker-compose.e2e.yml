@@ -1,19 +1,14 @@
-# Test stacks: each its own project, database volume and ports. Three run from this file:
-#   hrms-e2e  (the defaults below, with docker-compose.5185.yml): 5185, the owner's stack. Never `down -v`.
-#   hrms-e2e2 (with docker-compose.5195.yml): 5195, testers by hand (local only since 2026-12-23).
-#   hrms-runs (with docker-compose.runs.yml): the automated suites, through scripts/e2e_stack.sh:
+# Test stacks: each its own project, database volume and ports. Two run from this file:
+#   hrms-runs (with docker-compose.runs.yml): the automated suites on 5205, through scripts/e2e_stack.sh:
 #     scripts/e2e_stack.sh baseline | reset | test <specs>
 #     cd backend && HR_API_URL=http://127.0.0.1:8051 pytest                 # all_roles
 #                && HR_API_URL=http://127.0.0.1:8052 pytest -m hr_only     # HR-only portal
-#
-# 5195 by hand:
-#   E2E_TAG=e2e2 E2E_DB_PORT=5470 E2E_FACE_PORT=9041 E2E_API_PORT=8041 E2E_HR_API_PORT=8042 E2E_WEB_PORT=5195 \
-#     docker compose -p hrms-e2e2 -f docker-compose.e2e.yml -f docker-compose.5195.yml up -d --no-build
+#   hrms-audit: the tester's stack on 5215, through scripts/tester_stack.sh (see AGENTS.md).
 #
 # No env_file on purpose: backend/.env holds the live deployment's secrets
 # (AI Ecosystem login for the face watchdog, SMTP, ...). Everything here is
 # explicit, so a test run can't restart the real face model or email anyone.
-name: hrms-e2e
+name: hrms-runs                 # the local test stack (scripts/e2e_stack.sh); the tester's: -p hrms-audit
 
 services:
   db:
@@ -31,7 +26,7 @@ services:
       WAL_DIR: /wal
     ports:
       # this computer only (DBeaver / pgAdmin, the tests); not the LAN
-      - "127.0.0.1:${E2E_DB_PORT:-5460}:5432"
+      - "127.0.0.1:${E2E_DB_PORT:-5480}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/backup:/opt/hrms-backup:ro
@@ -47,7 +42,7 @@ services:
     image: hr-backend:${E2E_TAG:-e2e}            # has fastapi + uvicorn; the stub lives in tests/
     command: ["uvicorn", "face_stub:app", "--app-dir", "/app/tests/face_stub", "--host", "0.0.0.0", "--port", "9000"]
     ports:
-      - "127.0.0.1:${E2E_FACE_PORT:-9031}:9000"   # this computer only (35 B6); tests set the identity via /stub/identity
+      - "127.0.0.1:${E2E_FACE_PORT:-9051}:9000"   # this computer only (35 B6); tests set the identity via /stub/identity
     depends_on:
       - backend                      # backend builds the shared image
 
@@ -64,7 +59,7 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}   # light and fast for tests; production: unset (Auto)
       DEMO_MODE: "true"                          # admin / carol / alice / bob
       # AI-3: the address outside AI apps use for /mcp and its OAuth (this stack's web port)
-      MCP_PUBLIC_URL: http://127.0.0.1:${E2E_WEB_PORT:-5185}
+      MCP_PUBLIC_URL: http://127.0.0.1:${E2E_WEB_PORT:-5205}
       PORTAL_MODE: all_roles
       RUN_SCHEDULER: "true"                      # Stage 4: the one process that runs the background jobs
       # 34 S: 2 API workers as in production; the scheduler's advisory lock lets only one of them run the jobs
@@ -83,14 +78,14 @@ services:
       SMTP_USER: ""                              # no emails
       HR_ALERT_EMAIL: ""
     ports:
-      - "127.0.0.1:${E2E_API_PORT:-8031}:8020"     # this computer only (35 B6): users go through the web port
+      - "127.0.0.1:${E2E_API_PORT:-8051}:8020"     # this computer only (35 B6): users go through the web port
     depends_on:
       db:
         condition: service_healthy
 
   # The same API and database in PORTAL_MODE=hr_only (the production default):
   # only HR signs in to the web portal. The `hr_only`-marked tests run against
-  # it (HR_API_URL=http://localhost:8032), so no test is skipped. It only
+  # it (HR_API_URL=http://localhost:8052), so no test is skipped. It only
   # serves: `backend` above runs the migrations and the seed.
   backend-hr:
     image: hr-backend:${E2E_TAG:-e2e}
@@ -120,7 +115,7 @@ services:
       SMTP_USER: ""
       HR_ALERT_EMAIL: ""
     ports:
-      - "127.0.0.1:${E2E_HR_API_PORT:-8032}:8020"  # this computer only (35 B6)
+      - "127.0.0.1:${E2E_HR_API_PORT:-8052}:8020"  # this computer only (35 B6)
     depends_on:
       - backend
 
@@ -133,7 +128,7 @@ services:
     environment:
       BACKEND_URL: http://backend:8020
     ports:
-      - "${E2E_WEB_PORT:-5185}:5175"
+      - "${E2E_WEB_PORT:-5205}:5175"
     depends_on:
       - backend
 

@@ -29,8 +29,8 @@ def test_info_without_a_company_uses_the_setting(db):
     assert app_info(db)["name"] == settings.COMPANY_NAME
 
 
-@pytest.mark.parametrize("ok", ["https://hrms.example.com", "http://192.168.1.20:5185", "https://hr.example.in/",
-                                "http://localhost:5195"])
+@pytest.mark.parametrize("ok", ["https://hrms.example.com", "http://192.168.1.20:5205", "https://hr.example.in/",
+                                "http://localhost:5215"])
 def test_origin_accepted(ok):
     assert check_origin(ok) == ok.rstrip("/")
 

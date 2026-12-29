@@ -9,7 +9,7 @@ The camera_id must match a camera on Devices (its "model camera id"), which tell
 HRMS the site and whether the camera is an entry or an exit. An unknown face (an email
 the HRMS doesn't know) lands in Devices → Unmatched faces.
 
-    python tools/simulators/cctv_face_model.py --server http://localhost:8031 \\
+    python tools/simulators/cctv_face_model.py --server http://localhost:8051 \\
         --secret e2e-webhook-secret --camera gate-1 --email alice@company.com
 """
 from __future__ import annotations
@@ -49,7 +49,7 @@ class FaceModel:
 
 def main():
     ap = argparse.ArgumentParser(description="Simulate a CCTV camera's face recognition")
-    ap.add_argument("--server", default="http://localhost:8031")
+    ap.add_argument("--server", default="http://localhost:8051")
     ap.add_argument("--secret", required=True, help="ATTENDANCE_WEBHOOK_SECRET or the face server's secret")
     ap.add_argument("--camera", required=True, help="the camera's model camera id (Devices page)")
     ap.add_argument("--email", required=True)

@@ -1,8 +1,8 @@
 """Phase 14 B over HTTP: a ticket with a photo, the owner's internal note and reply, solve and rate;
 a grievance only the committee sees (HR gets 404); articles and suggestions; HR-only settings.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_helpdesk_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_helpdesk_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_helpdesk_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_helpdesk_api.py
 """
 import uuid
 

@@ -102,7 +102,7 @@ def test_links_use_the_browsers_address_when_no_public_url(monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_APP_URL", "")
     monkeypatch.setitem(rc.LAST_BASE, "url", "")
     assert rc.public_url("/careers/1") == "/careers/1"
-    rc.remember_base("http://127.0.0.1:5195")
-    assert rc.public_url("/careers/1") == "http://127.0.0.1:5195/careers/1"
+    rc.remember_base("http://127.0.0.1:5205")
+    assert rc.public_url("/careers/1") == "http://127.0.0.1:5205/careers/1"
     rc.remember_base("javascript:alert(1)")
-    assert rc.public_url("/x") == "http://127.0.0.1:5195/x"
+    assert rc.public_url("/x") == "http://127.0.0.1:5205/x"

@@ -1,8 +1,8 @@
 """Phase 13 over HTTP: resign → acknowledge → approve → clearance (a charge) → F&F → letters →
 interview → access off → alumni login (payslips and letters only).
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_exits_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_exits_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_exits_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_exits_api.py
 """
 import uuid
 from datetime import date, timedelta

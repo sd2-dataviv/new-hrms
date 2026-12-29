@@ -1,7 +1,7 @@
 """Phase 6 B over HTTP: India factory compliance.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_compliance_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_compliance_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_compliance_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_compliance_api.py
 
 Makes its own factory entity (India), a site in a test state, and a worker;
 March 2025 is used for their attendance and pay, so nothing collides with

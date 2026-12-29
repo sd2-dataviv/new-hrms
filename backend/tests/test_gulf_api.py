@@ -1,7 +1,7 @@
 """Phase 6 C over HTTP: UAE and Saudi payroll.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_gulf_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_gulf_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_gulf_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_gulf_api.py
 
 Makes a UAE and a Saudi entity with a site and staff each; their pay is for
 March 2025, clear of everyone else's data.

@@ -192,7 +192,7 @@ gone, the ones before it were there.
 
 | Target | Value | How it is met | Not covered |
 |---|---|---|---|
-| RPO (work that can be lost) | 15 minutes | WAL closed every 5 minutes while anything is written, archived at once; base backup weekly | a server whose disk and `BACKUP_DIR` are lost together (keep the WAL off the server); on 5185 only while the PC is on |
+| RPO (work that can be lost) | 15 minutes | WAL closed every 5 minutes while anything is written, archived at once; base backup weekly | a server whose disk and `BACKUP_DIR` are lost together (keep the WAL off the server) |
 | RTO (time to be back) | 4 hours | restore-pitr.sh; the time grows with the database and the WAL to replay: each drill (below) measures it on this stack | a new server: install it first (section 3), then restore |
 | Availability | one server, not 99.9 % | restarts by itself, health checks, alerts | a standby server and failover (out of scope until 99.9 % is a firm requirement) |
 
@@ -233,9 +233,9 @@ Edit `backend/.env`, then `./deploy/hrms.sh up -d` (recreates the containers tha
   (the database refuses). `hr_user` stays the owner and runs the migrations. The backend's start makes the login and
   its rights (`python -m app.db_roles setup`). System health → Audit log says which login the app uses; so does
   `docker exec <backend container> python -m app.db_roles status` ("the app's login").
-- A stack whose owner login can't make logins (5185 and the cloud client stacks: `hrms_app`): once, on that
+- A stack whose owner login can't make logins (the client stacks: `hrms_app`): once, on that
   computer, `read -rs RUNTIME_DB_PASSWORD; export RUNTIME_DB_PASSWORD; bash deploy/db/runtime-role.sh <db container>`,
-  then the same value in the stack's `.env` (`RUNTIME_DB_PASSWORD_5185` for 5185) and restart the backend.
+  then the same value in the stack's `.env` (`RUNTIME_DB_PASSWORD`) and restart the backend.
 - Audit rows older than the retention years (7 at least) are removed only through the database's
   `hrms_audit_trim()`. A trigger stops a change by mistake even for the owner. Every night the day's audit seal is
   e-mailed to `IT_ALERT_EMAIL` (keep those e-mails: they prove the rows were not changed later).

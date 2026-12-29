@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Once per database, where the app's owner login can't create logins (roadmap 66 phase 6): e.g. 5185 and the cloud
+# Once per database, where the app's owner login can't create logins (roadmap 66 phase 6): e.g. the client servers and the cloud
 # client stacks, whose tables belong to hrms_app (not a superuser). Makes the runtime login hrms_runtime as the
 # database superuser, inside the db container; the backend's start (python -m app.db_roles setup) then gives it its
 # rights. Run on the computer with the stack, the password in RUNTIME_DB_PASSWORD (never on the command line):
 #
 #   read -rs RUNTIME_DB_PASSWORD; export RUNTIME_DB_PASSWORD
-#   bash deploy/db/runtime-role.sh hrms-e2e-db-1          # the db container's name
+#   bash deploy/db/runtime-role.sh hrms-db-1              # the db container's name
 #
-# Then put the same value in the stack's .env (RUNTIME_DB_PASSWORD, or RUNTIME_DB_PASSWORD_5185 for 5185) and
+# Then put the same value in the stack's .env (RUNTIME_DB_PASSWORD) and
 # restart the backend. Safe to run again (it sets the password again).
 set -euo pipefail
 db="${1:?usage: runtime-role.sh <db container>}"

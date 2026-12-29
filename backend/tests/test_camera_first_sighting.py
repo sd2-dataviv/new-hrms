@@ -26,7 +26,7 @@ def abhishek(db):  # noqa: F811
 
 @pytest.fixture
 def cams(db):  # noqa: F811
-    """Like 5185: Check In = 192.168.0.18 (entry), Check Out = 192.168.0.12 (exit), at Head Office."""
+    """Like the client's site: Check In = 192.168.0.18 (entry), Check Out = 192.168.0.12 (exit), at Head Office."""
     site = db.query(Location).first()
     made = {d: Camera(name=n, location_id=site.id, direction=d, model_camera_id=m, is_active=True)
             for d, n, m in (("entry", "Check In", "platform-81dac11a"), ("exit", "Check Out", "platform-0c69fef5"))}

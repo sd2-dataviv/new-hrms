@@ -1,8 +1,8 @@
 """Phase 7 B over HTTP, in test mode only (nothing leaves the server):
 consent, the settings, a test message, and decisions recorded as messages.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_messaging_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_messaging_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_messaging_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_messaging_api.py
 """
 import uuid
 from datetime import date, timedelta

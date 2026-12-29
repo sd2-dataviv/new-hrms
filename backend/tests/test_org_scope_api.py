@@ -1,8 +1,8 @@
 """Phase 6 A over HTTP: an HR Head limited to one entity sees only its people,
 on every route; Group HR sees everyone.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_org_scope_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_org_scope_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_org_scope_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_org_scope_api.py
 
 Makes a UAE entity with a site, a UAE HR Head and a UAE worker; the demo staff
 (Alice, Bob) stay in the default India entity.

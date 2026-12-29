@@ -1,8 +1,8 @@
 """Phase 10 A over HTTP: the error format, request ids, Idempotency-Key and edit
 conflicts (If-Match) on the real API.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_errors_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_errors_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_errors_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_errors_api.py
 """
 import uuid
 

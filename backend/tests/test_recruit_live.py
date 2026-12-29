@@ -1,10 +1,10 @@
-"""Roadmap 29 B-G end to end against a live backend (stack 5195 by default): requisition -> vacancy -> public
+"""Roadmap 29 B-G end to end against a live backend (the automated stack 5205): requisition -> vacancy -> public
 apply (phone code) -> Meera -> pipeline -> interviews -> select, channels, referrals, reports, org scope, erase.
 
-    cd backend && HR_API_URL=http://127.0.0.1:8041 .venv/Scripts/python -m pytest tests/test_recruit_live.py -q
+    cd backend && HR_API_URL=http://127.0.0.1:8051 .venv/Scripts/python -m pytest tests/test_recruit_live.py -q
 
 The tests run in file order and share state (S); a later step skips when the step it needs failed.
-HR (admin@company.com) has 2-step sign-in on 5195: the code is read from message_logs (scripts/demo_company/hr_session).
+Where HR (admin@company.com) has 2-step sign-in, give a token in HR_TOKEN.
 """
 import json
 import os
@@ -117,15 +117,12 @@ def next_weekday(after_days: int = 5) -> date:
 @pytest.fixture(scope="session")
 def hr(client):
     """HR head's headers: the saved session is refreshed (no new code); else a 2-step sign-in with the logged code."""
-    if "8041" not in BASE_URL and os.environ.get("HR_TOKEN") is None:
-        tok = client.post("/api/auth/login", json={"email": "admin@company.com", "password": "admin123"}).json()
-        if "access_token" not in tok:
-            pytest.skip("admin has 2-step sign-in and this is not stack 5195")
-        return auth(tok["access_token"])
     if os.environ.get("HR_TOKEN"):
         return auth(os.environ["HR_TOKEN"])
-    from scripts.demo_company.hr_session import hr_token
-    return auth(hr_token(1))
+    tok = client.post("/api/auth/login", json={"email": "admin@company.com", "password": "admin123"}).json()
+    if "access_token" not in tok:
+        pytest.skip("admin has 2-step sign-in here: give a token in HR_TOKEN")
+    return auth(tok["access_token"])
 
 
 @pytest.fixture(scope="session")

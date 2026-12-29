@@ -1,7 +1,7 @@
 """Phase 11 C over HTTP: from the accepted offer to "ready to join".
 
-    HR_API_URL=http://localhost:8031 FACE_STUB_URL=http://localhost:9031 pytest tests/test_preboarding_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_preboarding_api.py
+    HR_API_URL=http://localhost:8051 FACE_STUB_URL=http://localhost:9051 pytest tests/test_preboarding_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_preboarding_api.py
 
 Messaging is set to "test" for the run (links and codes are read from the message log);
 the face stub decides what the face model "sees".
@@ -20,7 +20,7 @@ from conftest import auth, outbox_code, use_test_messaging
 from signing import SIG, appointment_sent_http, offer_signed_http  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
-STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9031")
+STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9051")
 PERSONAL = {"name_as_id": f"Kiran {TAG} Rao", "dob": "1996-02-11", "gender": "female", "marital": "married",
             "father_or_spouse": "Arun Rao", "address": "4 Station Road, Hadapsar", "city": "Pune", "state": "Maharashtra",
             "postal_code": "411028", "emergency_name": "Arun Rao", "emergency_relation": "Husband",

@@ -1,12 +1,12 @@
 #!/bin/bash
-# The automated suites' own stack (project hrms-runs), so test data never shows up on 5195 (testers) or 5185.
+# The automated suites' own stack (project hrms-runs), so test data never shows up on another stack.
 #   scripts/e2e_stack.sh up                  start it (a fresh demo company the first time)
-#   scripts/e2e_stack.sh baseline            copy 5195's database in and keep it as the reset point
+#   scripts/e2e_stack.sh baseline            copy SOURCE_DB's database in and keep it as the reset point
 #   scripts/e2e_stack.sh reset               back to the kept copy (after a run, or before a full one)
 #   scripts/e2e_stack.sh test <specs> [args] Playwright on this stack (desktop unless --project=... is given)
 #   scripts/e2e_stack.sh stop | status
 # Web http://127.0.0.1:5205  API :8051 (all roles) :8052 (HR only)  Postgres :5480  face stub :9051
-# Env: E2E_TAG (images, e2e2), SOURCE_DB (baseline source, hrms-e2e2-db-1), E2E_CHROME (a browser of your own)
+# Env: E2E_TAG (images, e2e2), SOURCE_DB (baseline source, e.g. hrms-audit-db-1), E2E_CHROME (a browser of your own)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -15,7 +15,7 @@ P=hrms-runs
 export E2E_TAG=${E2E_TAG:-e2e2} E2E_DB_PORT=5480 E2E_FACE_PORT=9051 E2E_API_PORT=8051 E2E_HR_API_PORT=8052 E2E_WEB_PORT=5205
 DC=(docker compose -p "$P" -f docker-compose.e2e.yml -f docker-compose.runs.yml)
 DB="$P-db-1"
-SOURCE_DB=${SOURCE_DB:-hrms-e2e2-db-1}
+SOURCE_DB=${SOURCE_DB:-}
 TMPD=$(cd "${TMPDIR:-/tmp}" && (pwd -W 2>/dev/null || pwd))
 SESSION="$TMPD/hrms-runs-session.json"
 LOCK="$TMPD/hrms-runs.lock"
@@ -61,6 +61,7 @@ reset() {
 }
 
 baseline() {
+  [ -n "$SOURCE_DB" ] || { echo "SOURCE_DB: the container whose database to copy (e.g. hrms-audit-db-1)" >&2; exit 2; }
   docker inspect "$SOURCE_DB" >/dev/null
   "${DC[@]}" up -d --no-build db
   wait_db

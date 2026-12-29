@@ -1,1 +1,1 @@
-"""Demo company "Shreeji Auto Components" built through the HRMS API (test stack 5195), in stages."""
+"""Demo company "Shreeji Auto Components" built through the HRMS API (a test stack), in stages."""

@@ -1,7 +1,7 @@
 """Phase 6 D over HTTP: Qatar, Kuwait, Oman and Bahrain.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_gulf_four_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_gulf_four_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_gulf_four_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_gulf_four_api.py
 
 Makes a Kuwaiti and a Qatari entity with a site and staff; their pay is for
 April 2025, clear of everyone else's data.

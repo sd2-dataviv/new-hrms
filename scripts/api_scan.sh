@@ -1,19 +1,19 @@
 #!/bin/bash
-# 35 B6: an authenticated ZAP API scan of the LOCAL test stack (5195) only, through the web port (nginx).
+# 35 B6: an authenticated ZAP API scan of the automated test stack (5205) only, through the web port (nginx).
 #   employee pass: every operation, active scan (a worker trying what they shouldn't)
 #   HR pass:       GET operations only (reads with full rights; no deletes on the test data)
 # Usage: DB_BACKUP=<file outside the repo> scripts/api_scan.sh <out_dir>
-# Env: STACK_PREFIX (hrms-e2e2), WEB_PORT (5195), API_PORT (8041), SCAN_MINS (40)
+# Env: STACK_PREFIX (hrms-runs), WEB_PORT (5205), API_PORT (8051), SCAN_MINS (40)
 # Tokens are minted inside the backend container for 3 hours and passed to ZAP as environment only;
 # the reports are checked for them afterwards.
 set -euo pipefail
 OUT="${1:?out dir}"
 BK="${DB_BACKUP:?DB_BACKUP: a file outside the repo for the test database backup}"
-P="${STACK_PREFIX:-hrms-e2e2}"
-WEB_PORT="${WEB_PORT:-5195}"
+P="${STACK_PREFIX:-hrms-runs}"
+WEB_PORT="${WEB_PORT:-5205}"
 MINS="${SCAN_MINS:-40}"
 ZAP_IMG=ghcr.io/zaproxy/zaproxy:stable
-[ "$WEB_PORT" = "5195" ] || { echo "only the local test stack 5195 may be scanned" >&2; exit 2; }
+[ "$WEB_PORT" = "5205" ] || { echo "only the automated test stack 5205 may be scanned" >&2; exit 2; }
 mkdir -p "$OUT"
 OUT_ABS="$(cd "$OUT" && pwd -W 2>/dev/null || pwd)"
 export MSYS_NO_PATHCONV=1
@@ -23,7 +23,7 @@ docker exec "$P-db-1" pg_dump -U hr_user -d hr_manager -Fc > "$BK"
 
 echo "== OpenAPI specs"
 curl -sf "http://127.0.0.1:$WEB_PORT/api/openapi.json" -o "$OUT/openapi.json" 2>/dev/null \
-  || curl -sf "http://127.0.0.1:${API_PORT:-8041}/openapi.json" -o "$OUT/openapi.json"
+  || curl -sf "http://127.0.0.1:${API_PORT:-8051}/openapi.json" -o "$OUT/openapi.json"
 python - "$OUT" "$WEB_PORT" <<'PY'
 import json, sys, os
 out, port = sys.argv[1], sys.argv[2]

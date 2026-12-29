@@ -1,7 +1,7 @@
 """Geofenced punches over HTTP against a running stack with the face stub
 (docker-compose.e2e.yml): the /punch page's API end to end.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_punches_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_punches_api.py
 
 Each test gets its own location (with a geofence) and its own new employee
 there, so nothing here depends on, or changes, the shared demo accounts'

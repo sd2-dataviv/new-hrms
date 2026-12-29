@@ -1,8 +1,8 @@
 """Phase 5 A over HTTP against the running stack: two-level approval, short
 leave, comp-off, weekly-off scheduler, year-end carry-forward.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_leave_extras_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_leave_extras_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_leave_extras_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_leave_extras_api.py
 
 Each test makes its own manager and staff member (retired afterwards).
 """

@@ -19,8 +19,6 @@ phase, newest last).
 
 | Port | Project | Rule |
 |---|---|---|
-| 5185 (hrms-test.instavivai.com) | `hrms-e2e`, the client's live company | Never touch unless the owner asks. Back up first; start only with `-f docker-compose.e2e.yml -f docker-compose.5185.yml` |
-| 5195 (local only, no Cloudflare since 2026-12-23) | `hrms-e2e2`, test company of the human testers | Test env: deploy here first (rollback tags before each deploy) |
 | 5205 | `hrms-runs`, the automated suites | Start for a full suite, stop after |
 | 5215 | `hrms-audit`, the tester's (Codex) stack | See `AGENTS.md`; `bash scripts/tester_stack.sh update` builds this folder's code into it |
 
@@ -44,7 +42,7 @@ Docker has about 7.6 GB: never run all stacks plus a suite plus extra browsers a
 - Comments: one short line or none. UI labels in Title Case. They/them for people.
 - No duplicate code: reuse the shared components and services before writing new ones.
 - Keep each file's line endings (many are CRLF): check with `file <path>` before and after editing.
-- 5195 data decisions are Claude's; 5185 data and deploys are the owner's.
+- The client's live company runs on its own server (not this machine): its data and deploys are the owner's.
 - UI text never promises AI chats are private: HR reviews AI questions and answers under AI Insights.
 
 ## Agents and skills

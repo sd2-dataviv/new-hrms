@@ -1,4 +1,4 @@
-"""Stage 6b (5195): the statutory bonus run again after the 1 Dec fixes (month-by-month eligibility, the 26-day
+"""Stage 6b: the statutory bonus run again after the 1 Dec fixes (month-by-month eligibility, the 26-day
 ceiling for daily-rated workers, no trainees, no ESI on a bonus). Reopens off-cycle run 1, replaces its people
 with the bonus register's eligible rows and computes it; finalises only with --finalise.
 

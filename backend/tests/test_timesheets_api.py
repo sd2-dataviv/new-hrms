@@ -1,7 +1,7 @@
 """Corrections, timesheet sign-off, TimeGuard and the payroll warning over HTTP
 against the disposable stack (docker-compose.e2e.yml).
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_timesheets_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_timesheets_api.py
 
 Each test makes its own manager and reports (and retires them afterwards), so
 the demo accounts' data and sign-offs are untouched. Dates are relative to

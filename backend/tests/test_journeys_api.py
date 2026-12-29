@@ -1,7 +1,7 @@
 """Phase 11 A over HTTP: journey templates, owners, journeys and tasks.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_journeys_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_journeys_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_journeys_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_journeys_api.py
 
 Each test makes its own people and templates (and retires them).
 """
