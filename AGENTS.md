@@ -31,7 +31,7 @@ Put the `code in this folder:` value from `status` at the top of every report. A
 |---|---|---|
 | 5215 (API 8061 / 8062, DB 5490) | `hrms-audit`, your own stack | Test here; break anything |
 | 5205 | `hrms-runs`, the developer's automated suites | Leave it alone |
-| hrms-test.instavivai.com | The client's live company (its own server) | Never touch it |
+| hrms-test.instavivai.com | The public test site (its own server; test data only) | Never touch it |
 
 Demo sign-ins on 5215: `admin@company.com` / `admin123`, `alice@company.com`, `bob@company.com`, `carol@company.com` / `employee123`.
 
@@ -92,7 +92,7 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     server part gets 403 "Only the system admin changes this (System Console → Settings)" (expected). Email and
     the scanner are checked before they are saved ("Nothing was saved."). No key or password is ever shown.
     Suites set messaging to test mode as the suites' own root `e2e-root@company.com` (made in the backend
-    container, switched off after); never on the client's live company.
+    container, switched off after); never on the public test site.
     Incoming WhatsApp (the Meta verify token and app secret) is the root's too: HR's Self-service tab shows only
     whether Meta is connected. The root's test message says "from the HRMS".
   - **Attendance Agent** (roadmap §58, AI Agents page): off until HR turns it on; Ask Me to Approve by default;

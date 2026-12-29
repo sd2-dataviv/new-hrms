@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | Source code repo (all branches, tags) | the git host plus a mirror (`git clone --mirror`) to `<second location>` | daily mirror | all history | yes, encrypted, `<location>` |
 | Release artefacts (images, APK / AAB, SBOMs, scan reports) | image registry + `<artefact store>`; scan reports in `docs/compliance/scans/` in git | each release | `<3 years>` | yes |
-| The client's company (its own server) | the product's backup service (§31): nightly `db.dump` + `documents.tar.gz`, gpg AES-256 with that server's `BACKUP_KEY`, 30 days | nightly | 30 days | `<BACKUP_COPY_CMD to …>` |
+| Public test site (`hrms-test.instavivai.com`) | the product's backup service (§31): nightly `db.dump` + `documents.tar.gz`, gpg AES-256 with its `BACKUP_KEY`, 30 days | nightly | 30 days | `<BACKUP_COPY_CMD to …>` |
 | Cloud client stacks (when live) | the same backup service per client, own key; control plane backs up before each update | nightly + before updates | per contract, default 30 days | yes, `<location>` |
 | Control plane database | `<pg_dump>` encrypted | nightly | 30 days | yes |
 | Dataviv's HRMS instance | the product's backup service | nightly | 30 days | yes |
@@ -27,7 +27,7 @@
 | Service | RPO (data that may be lost) | RTO (time to be back) |
 |---|---|---|
 | Source code | 1 day (any developer clone is also a copy) | 1 day to a new git host |
-| The client's company | 24 hours | `<1 working day>` |
+| Public test site | 24 hours | `<1 working day>` |
 | Cloud client stacks | 24 hours `<or as agreed>` | `<4 hours>` on the same server, `<1 day>` on a new one |
 | Release ability (build and ship a fix) | — | `<2 days>` without the git host or CI |
 
@@ -36,7 +36,7 @@
 - `[Product]` Every 30 days the backup service restores the newest set into a scratch database and compares it;
   the result shows on System health and in the controls dashboard (`restore_check`, `backup_fresh`,
   `backup_encrypted`, `offsite_backup`).
-- `[Dataviv]` **Quarterly full restore test** of the client's company or one cloud stack on a spare machine: restore, start,
+- `[Dataviv]` **Quarterly full restore test** of the test site or one cloud stack on a spare machine: restore, start,
   sign in, check people, documents and a payslip. Record date, set, who, time taken, result in Registers → Reviews
   (or `<the restore test log>`).
 - `[Dataviv]` **Yearly repo restore test:** clone the mirror on a clean machine, build the images and run the unit

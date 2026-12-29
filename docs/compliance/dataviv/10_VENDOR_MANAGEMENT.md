@@ -14,7 +14,7 @@ Fill in the names; keep the list in Registers → Vendors (DPA, certificate expi
 
 | Type | Example use | Data they can see | Risk | Must have |
 |---|---|---|---|---|
-| Cloud / VPS hosting `<name>` | the client's server `<if hosted here>`, cloud client stacks, control plane | everything on the servers, incl. hosted customer HR data | high | ISO 27001 and / or SOC 2 report, data location (India / Gulf as customers need), encrypted volumes, DPA |
+| Cloud / VPS hosting `<name>` | public test site, cloud client stacks, control plane | everything on the servers, incl. hosted customer HR data | high | ISO 27001 and / or SOC 2 report, data location (India / Gulf as customers need), encrypted volumes, DPA |
 | Git host `<GitHub>` | source code, pull requests, issues | all source code, possibly secrets if leaked | high | SOC 2 report, org-wide MFA, audit log |
 | CI and image registry `<name>` | builds, tests, scans, image storage | source code, CI secrets, images | high | SOC 2 / ISO report, secret store, scoped tokens |
 | E-mail and office suite `<name>` | staff e-mail, documents, ISMS records | contracts, customer contacts, support mail | high | ISO / SOC 2 report, MFA, DPA |

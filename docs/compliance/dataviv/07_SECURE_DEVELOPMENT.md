@@ -81,9 +81,9 @@ changes code. First run: 2026-12-05.
 
 ## 8. Environments and test data
 
-- `[Today]` The local test stacks (5205 for the automated suites, 5215 for the tester) and the client's company (its
-  own server) are separate stacks with their own database, keys and ports. The test stacks hold made-up data only;
-  5205 starts fresh for each run.
+- `[Today]` The local test stacks (5205 for the automated suites, 5215 for the tester) and the public test site (its
+  own server) are separate stacks with their own database, keys and ports. All hold test data only; the public test
+  site is kept as a clean company.
 - Customer production data is never used in development or test. Test data is made up or anonymised. A customer
   data set needed to reproduce a bug is handled under `11_...` and stays off test sites.
 - The ZAP scan and any other active testing target only Dataviv's own test stacks.

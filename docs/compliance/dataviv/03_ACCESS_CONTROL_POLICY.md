@@ -15,7 +15,7 @@
 | Git host (`<GitHub org>`) | owner (2 people), maintainer (can merge after review), developer (push to branches), read | Engineering lead; owners by the director | required for the whole organisation |
 | CI and image registry | admin (2), pipeline tokens scoped to one repo / job | Engineering lead | required |
 | Cloud / VPS console (`<provider>`) | admin (2), operator, billing | Operations lead | required, hardware key for admins `<if possible>` |
-| Servers (the client's server, cloud stacks, control plane) | SSH by named key; `sudo` for operators only | Operations lead | SSH keys with a passphrase; console behind MFA |
+| Servers (test site, cloud stacks, control plane) | SSH by named key; `sudo` for operators only | Operations lead | SSH keys with a passphrase; console behind MFA |
 | Domain, DNS and proxy (`<registrar>`, `<Cloudflare>`) | admin (2) | Director | required |
 | E-mail and office suite | admin (2), users | Director | required |
 | Password manager | admin (2), users with shared vaults by team | Security owner | required |
@@ -73,5 +73,5 @@ Dataviv has no standing access to any customer deployment.
 
 - Admin rights are used only for admin work; day-to-day work uses a normal account.
 - `sudo` and database access on servers are logged (shell history plus `<auditd / provider log>`).
-- Production secrets (`.env` of the client's server and the cloud stacks, `CP_MASTER_KEY`, the backup keys) are
+- Production-like secrets (`.env` of the test site and cloud stacks, `CP_MASTER_KEY`, the test site's `BACKUP_KEY`) are
   readable only by the operations lead and one named deputy.
