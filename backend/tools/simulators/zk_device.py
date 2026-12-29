@@ -11,9 +11,9 @@ Formats from open-source ADMS servers and ZKTeco's push protocol notes (see docs
 
 Use it to try the HRMS before a real machine arrives:
 
-    python tools/simulators/zk_device.py --server http://localhost:8031 --sn CQZ7224460123 \\
+    python tools/simulators/zk_device.py --server http://localhost:8051 --sn CQZ7224460123 \\
         --punch 1001 --status in             # the machine's user 1001 checks in now
-    python tools/simulators/zk_device.py --server http://localhost:8031 --sn CQZ7224460123 --heartbeat
+    python tools/simulators/zk_device.py --server http://localhost:8051 --sn CQZ7224460123 --heartbeat
 
 The machine must be approved on Devices (new machines wait for HR) and the employee's
 "Device user ID" must be the PIN.
@@ -84,7 +84,7 @@ class ZKDevice:
 
 def main():
     ap = argparse.ArgumentParser(description="Simulate a ZKTeco / eSSL machine (ADMS push)")
-    ap.add_argument("--server", default="http://localhost:8031")
+    ap.add_argument("--server", default="http://localhost:8051")
     ap.add_argument("--sn", default="SIM0000000001")
     ap.add_argument("--punch", help="the machine user's PIN (the employee's Device user ID)")
     ap.add_argument("--status", default="in", choices=sorted(STATUS))

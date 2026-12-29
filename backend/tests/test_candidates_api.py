@@ -1,7 +1,7 @@
 """Phase 11 B over HTTP: joiners, offers, and the candidate's link (no login).
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_candidates_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_candidates_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_candidates_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_candidates_api.py
 
 Messaging is set to the "test" provider for the run (the code is readable in the
 message log) and put back afterwards.

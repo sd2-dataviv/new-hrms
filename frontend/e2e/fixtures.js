@@ -13,7 +13,7 @@ export const ACCOUNTS = {
   bob:   { email: 'bob@company.com',   password: 'employee123' },
 }
 
-/* 2-step sign-in (optional): E2E_DB_CONTAINER (e.g. hrms-e2e2-db-1) reads the phone code from the test outbox;
+/* 2-step sign-in (optional): E2E_DB_CONTAINER (e.g. hrms-runs-db-1) reads the phone code from the test outbox;
  * E2E_SESSION_FILE keeps that session between specs and runs (renewed with /auth/refresh), so codes,
  * limited to 5 an hour, are rarely needed. The browser gets only the access token, never the cached refresh token. */
 const DB_CONTAINER = process.env.E2E_DB_CONTAINER
@@ -308,7 +308,7 @@ export const ROOT_BOX = process.env.E2E_BACKEND_CONTAINER || (process.env.E2E_DB
 // A root token, made as a sign-in makes it (the test root is made once, active, with an unknown password)
 export function rootToken() {
   if (process.env.E2E_ROOT_TOKEN) return process.env.E2E_ROOT_TOKEN
-  if (!canBeRoot()) throw new Error('no system root here: never on the client\'s live stack (5185), and only with a backend container')
+  if (!canBeRoot()) throw new Error('no system root here: never on the client\'s live stack, and only with a backend container')
   const py = [
     'import sys, secrets',
     'from app.core.database import SessionLocal',

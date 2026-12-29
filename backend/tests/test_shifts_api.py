@@ -1,7 +1,7 @@
 """Shifts and roster over HTTP against a running stack (PORTAL_MODE=all_roles):
 permissions, the audit trail and the employee-facing shift view.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_shifts_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_shifts_api.py
 
 Roster entries are made in 2031 and removed again, clear of the dates other
 tests use (free_weekday() works about a year out).

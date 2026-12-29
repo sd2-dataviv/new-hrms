@@ -1,5 +1,5 @@
 """
-Stage 4: the HR desk on 1 Dec 2026 - close November for payroll and clear the review queues (stack 5195, API only).
+Stage 4: the HR desk on 1 Dec 2026 - close November for payroll and clear the review queues (a test stack, API only).
 
   .venv/Scripts/python -m scripts.demo_company.stage4_hr_desk               all areas (done steps are skipped)
   .venv/Scripts/python -m scripts.demo_company.stage4_hr_desk tax letters   only these

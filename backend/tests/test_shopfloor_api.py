@@ -4,8 +4,8 @@ Piece rates, lines and staffing, production entry (supervisor for their own
 team, HR for anyone), the skills matrix, canteen meals, safety incidents and
 PPE, and piece-rate pay landing in payroll.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_shopfloor_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_shopfloor_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_shopfloor_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_shopfloor_api.py
 """
 import uuid
 from datetime import date, datetime, timedelta

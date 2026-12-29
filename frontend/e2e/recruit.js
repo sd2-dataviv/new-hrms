@@ -8,7 +8,7 @@ export const CAROL = 4                      // manager, used as interviewer
 
 export const tag = () => Math.random().toString(36).slice(2, 7)
 export const newPhone = () => `9${Math.floor(100_000_000 + Math.random() * 899_999_999)}`
-// Links are relative when the stack has no PUBLIC_APP_URL (5195): path + query either way
+// Links are relative when the stack has no PUBLIC_APP_URL: path + query either way
 export const pathOf = (u) => { const x = new URL(u, 'http://local'); return x.pathname + x.search }
 export const dayAfter = (n = 1) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10) }
 

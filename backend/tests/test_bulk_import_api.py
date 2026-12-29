@@ -1,8 +1,8 @@
 """Phase 8 A over HTTP: bulk registration, the one-time login sheet, signing in
 with an employee code and a temporary password, opening balances, face photos.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_bulk_import_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_bulk_import_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_bulk_import_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_bulk_import_api.py
 """
 import csv
 import io
@@ -18,7 +18,7 @@ from openpyxl import load_workbook
 from conftest import auth
 
 TAG = uuid.uuid4().hex[:5].upper()
-FACE_STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9031")
+FACE_STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9051")
 
 
 def _csv(keys, rows):

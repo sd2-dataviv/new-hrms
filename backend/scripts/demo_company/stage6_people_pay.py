@@ -1,5 +1,5 @@
 """
-Stage 6: people and pay on 1 Dec 2026 (evening) - stack 5195, API only.
+Stage 6: people and pay on 1 Dec 2026 (evening) - a test stack, API only.
 
   .venv/Scripts/python -m scripts.demo_company.stage6_people_pay              all areas (done steps are skipped)
   .venv/Scripts/python -m scripts.demo_company.stage6_people_pay review jobs  only these areas

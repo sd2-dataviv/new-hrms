@@ -1,8 +1,8 @@
 """Phase 8 B and 8 C over HTTP: the payroll journal (Tally / GL), API keys and the
 ERP API, webhooks (to the test stub only), and the factory dashboard.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_integrations_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_integrations_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_integrations_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_integrations_api.py
 
 Webhooks go to the face stub's receiver (http://face-stub:9000/stub/webhook/...),
 read back from FACE_STUB_URL; nothing is sent anywhere else.
@@ -20,7 +20,7 @@ import pytest
 from conftest import auth, do_login, unique_name
 
 TAG = uuid.uuid4().hex[:6]
-FACE_STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9031")
+FACE_STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9051")
 RECEIVER = f"http://face-stub:9000/stub/webhook/{TAG}"
 MONTH, YEAR = 2, 2025
 DAYS = [f"2025-02-{d:02d}" for d in (3, 4, 5, 6, 7)]

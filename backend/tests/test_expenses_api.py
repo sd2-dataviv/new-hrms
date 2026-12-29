@@ -1,8 +1,8 @@
 """Phase 14 A over HTTP: a claim with a receipt → the manager (from the Inbox) → HR cuts a line and
 approves → "to pay"; who sees what; a trip with an advance set against its claim; the policy.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_expenses_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_expenses_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_expenses_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_expenses_api.py
 """
 import uuid
 from datetime import date, timedelta

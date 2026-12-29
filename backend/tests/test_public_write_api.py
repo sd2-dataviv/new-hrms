@@ -2,7 +2,7 @@
 requests), the rate limit, the new webhook events (to the test stub only), and the
 Tally cost-centre option.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_public_write_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_public_write_api.py
 """
 import json
 import os
@@ -17,7 +17,7 @@ import pytest
 from conftest import auth
 
 TAG = uuid.uuid4().hex[:6].upper()
-FACE_STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9031")
+FACE_STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9051")
 RECEIVER = f"http://face-stub:9000/stub/webhook/w{TAG}"
 
 

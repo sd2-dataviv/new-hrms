@@ -3,7 +3,7 @@ import { request } from '@playwright/test'
 import { test, expect, API_URL, apiAs, openMenu, ROOT_BOX, rootToken, rootOff } from './fixtures.js'
 
 test.skip(!ROOT_BOX && !process.env.E2E_ROOT_TOKEN, 'needs E2E_DB_CONTAINER, E2E_BACKEND_CONTAINER or E2E_ROOT_TOKEN to act as the system root')
-test.skip(ROOT_BOX === 'hrms-e2e-backend-1', 'never makes a root on the client\'s live stack (5185)')
+test.skip(ROOT_BOX === 'hrms-e2e-backend-1', 'never makes a root on the client\'s live stack')
 
 let token
 let root

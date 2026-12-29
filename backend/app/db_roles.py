@@ -12,7 +12,7 @@
     python -m app.db_roles status            what this shell's login and the app's login may do to the audit log
 
 RUNTIME_DB_PASSWORD empty, or not PostgreSQL: nothing changes (the app runs as DATABASE_URL; System health warns).
-A login the owner can't create (no CREATEROLE, e.g. hrms_app on 5185) is made once with deploy/db/runtime-role.sh.
+A login the owner can't create (no CREATEROLE, e.g. hrms_app on a client's server) is made once with deploy/db/runtime-role.sh.
 """
 from __future__ import annotations
 

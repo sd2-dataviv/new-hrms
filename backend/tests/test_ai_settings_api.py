@@ -1,6 +1,6 @@
 """AI settings over HTTP against the running stack and its real Ollama server.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_ai_settings_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_ai_settings_api.py
 
 Pins a model and puts Auto back afterwards, so the stack is left as found. Roadmap 57: the server and its
 models are the system root's (System Console -> Settings); HR sees the state.

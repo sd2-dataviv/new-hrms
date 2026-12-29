@@ -1,5 +1,5 @@
 """
-HR sign-in with the 2-step phone code on stack 5195 (the code is read from the test outbox, message_logs).
+HR sign-in with the 2-step phone code on a test stack (the code is read from the test outbox, message_logs).
 
   hr_token(emp_id)   an access token for admin@company.com (1) or Anusha (43); the session is kept in
                      FILES_DIR/results/.hr_sessions.json and renewed with /auth/refresh (each refresh token works
@@ -9,6 +9,7 @@ HR sign-in with the 2-step phone code on stack 5195 (the code is read from the t
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 
@@ -17,7 +18,7 @@ import httpx
 from scripts.demo_company.common import ApiError, _detail, _url, folder
 
 HR = {1: ("admin@company.com", "admin123"), 43: ("anusha.varma@shreeji-auto.example", "Shreeji@2026")}
-DB = ["docker", "exec", "hrms-e2e2-db-1", "psql", "-U", "hr_user", "-d", "hr_manager", "-t", "-A", "-c"]
+DB = ["docker", "exec", os.environ.get("DEMO_DB_CONTAINER", "hrms-runs-db-1"), "psql", "-U", "hr_user", "-d", "hr_manager", "-t", "-A", "-c"]
 FILE = folder("results") / ".hr_sessions.json"
 _c = httpx.Client(timeout=180)
 _live: dict[int, str] = {}

@@ -1,7 +1,7 @@
 """Phase 4 A: offline punches over HTTP against the running stack with the face
 stub (docker-compose.e2e.yml).
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_offline_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_offline_api.py
 
 Each test gets its own site and new employee (test_punches_api fixtures), so
 the demo accounts' attendance is untouched. Times are relative to now.

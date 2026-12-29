@@ -1,6 +1,6 @@
 """
 Stage 7: who sees what, a Dubai exit, the contract agency, travel, integrations, the shop floor and
-self-service in Hindi / Arabic - stack 5195, 1 Dec 2026 (night), API only.
+self-service in Hindi / Arabic - a test stack, 1 Dec 2026 (night), API only.
 
   .venv/Scripts/python -m scripts.demo_company.stage7_access_gulf               all areas (done steps are skipped)
   .venv/Scripts/python -m scripts.demo_company.stage7_access_gulf access exit   only these areas
@@ -29,6 +29,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -757,10 +758,10 @@ def write_matrix_files(matrix: list[dict]) -> list[Path]:
         s = summary.setdefault(f"{key[0]} / {key[1]}", {"allowed": 0, "refused": 0, "LEAK": 0, "OVERREACH": 0,
                                                         "CHECK": 0, "over-refused": 0, "allowed-empty": 0})
         s[m["verdict"]] = s.get(m["verdict"], 0) + 1
-    js.write_text(json.dumps({"date": "2026-12-01", "stack": "5195", "actors": LABEL, "summary": summary,
+    js.write_text(json.dumps({"date": "2026-12-01", "stack": os.environ.get("DEMO_STACK", "test"), "actors": LABEL, "summary": summary,
                               "calls": matrix}, indent=1, default=str), encoding="utf-8")
     md = folder("access") / "matrix.md"
-    lines = ["# Access matrix - stack 5195, 1 Dec 2026", "",
+    lines = [f"# Access matrix - stack {os.environ.get('DEMO_STACK', 'test')}, 1 Dec 2026", "",
              "Who: " + "; ".join(f"**{k}** = {v}" for k, v in LABEL.items()), "",
              "Verdicts: allowed / refused / LEAK (data outside the person's scope) / OVERREACH (a sub-role "
              "outside its area) / CHECK (HR data served to a non-HR user, read it) / over-refused (should be "
@@ -1245,7 +1246,7 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 http.server.ThreadingHTTPServer(("0.0.0.0", 9911), H).serve_forever()
 '''
-STUB = "hrms-e2e2-face-stub-1"
+STUB = os.environ.get("DEMO_FACE_STUB", "hrms-runs-face-stub-1")
 
 
 def _docker(*args, **kw) -> subprocess.CompletedProcess:

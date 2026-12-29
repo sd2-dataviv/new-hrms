@@ -7,7 +7,7 @@ before the client's real accounts and devices exist.
     TWILIO_API_URL point at the stub; nothing reaches the real services)
   - the Hindi / Arabic payslip PDF
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_simulators_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_simulators_api.py
 """
 import os
 import uuid
@@ -20,7 +20,7 @@ from conftest import BASE_URL, auth, do_login, root_auth, unique_name, use_test_
 from tools.simulators.cctv_face_model import FaceModel
 from tools.simulators.zk_device import ZKDevice
 
-STUB = os.getenv("FACE_STUB_URL", "http://localhost:9031")
+STUB = os.getenv("FACE_STUB_URL", "http://localhost:9051")
 SECRET = os.getenv("E2E_WEBHOOK_SECRET", "e2e-webhook-secret")
 TAG = uuid.uuid4().hex[:6]
 SETTINGS = "/api/system/settings/messaging"           # roadmap 57: providers and keys are the system root's

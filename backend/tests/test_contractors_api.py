@@ -1,7 +1,7 @@
 """Phase 5 B over HTTP: agencies, contract pay and the agency's month summary.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_contractors_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_contractors_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_contractors_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_contractors_api.py
 
 Uses May 2025 (a month no other test uses) for the staff's days.
 """

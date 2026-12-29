@@ -1,8 +1,8 @@
 """Phase 14 C over HTTP: add a laptop (serial unique), hand it over, the holder acknowledges, take it back
 damaged to repair; a category owner manages only their category; labels PDF; exit charges in the F&F.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_assets_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_assets_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_assets_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_assets_api.py
 """
 import uuid
 from datetime import date

@@ -1,8 +1,8 @@
 """Phase 14 D over HTTP: a worker adds a licence, HR rejects then verifies; who can open the file (and the
 audit of HR's views); a policy published, acknowledged, a new version asks again; HR-only parts.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_vault_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_vault_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_vault_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_vault_api.py
 """
 import uuid
 from datetime import date, timedelta

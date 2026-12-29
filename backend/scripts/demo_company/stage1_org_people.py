@@ -1,5 +1,5 @@
 """
-Stage 1: the organisation and the people of the fictional "Shreeji Auto Components" (India + UAE) on stack 5195,
+Stage 1: the organisation and the people of the fictional "Shreeji Auto Components" (India + UAE) on a test stack,
 through the HTTP API only. Safe to re-run: everything is looked up by name / code before it is made.
 
 Run from backend/ (module form only):

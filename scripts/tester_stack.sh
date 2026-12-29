@@ -29,7 +29,7 @@ status() {
   local want port name c state
   want=$(fingerprint)
   echo "code in this folder: $want  (commit $(git rev-parse --short HEAD)$([[ -n $(git status --porcelain -- backend frontend) ]] && echo ' + uncommitted changes'))"
-  for name in "hrms-audit:5215 tester" "hrms-e2e2:5195 QA site" "hrms-runs:5205 automated suites"; do
+  for name in "hrms-audit:5215 tester" "hrms-runs:5205 automated suites"; do
     c=${name%%:*}; port=${name#*:}
     for part in backend-1 frontend-1; do
       state=$(docker inspect -f '{{.State.Status}}' "$c-$part" 2>/dev/null || echo missing)

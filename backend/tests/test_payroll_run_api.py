@@ -1,8 +1,8 @@
 """Run payroll over HTTP: start a run for one site, watch it finish, finalise,
 the lock, reopen, and what the employee sees.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_payroll_run_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_payroll_run_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_payroll_run_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_payroll_run_api.py
 """
 import time
 import uuid

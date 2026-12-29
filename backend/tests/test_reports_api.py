@@ -1,7 +1,7 @@
 """Phase 5 C over HTTP: scheduled timesheet reports and broadcasts.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_reports_api.py
-    HR_API_URL=http://localhost:8032 pytest -m hr_only tests/test_reports_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_reports_api.py
+    HR_API_URL=http://localhost:8052 pytest -m hr_only tests/test_reports_api.py
 
 The test stack has no SMTP settings, so a report "sent now" is made and kept
 as not_emailed, to download.

@@ -1,6 +1,6 @@
 """Phase 7 C over HTTP: an employee chooses the language of their own screens.
 
-    HR_API_URL=http://localhost:8031 pytest tests/test_language_api.py
+    HR_API_URL=http://localhost:8051 pytest tests/test_language_api.py
 """
 from conftest import auth
 

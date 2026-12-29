@@ -406,16 +406,16 @@ pytest -m "not llm"            # skip tests that call the live AI model (only if
 
 ### Disposable end-to-end stack (recommended)
 
-`docker-compose.e2e.yml` is a separate project (`hrms-e2e`) with its own database volume, demo
+`docker-compose.e2e.yml` with `docker-compose.runs.yml` is a separate project (`hrms-runs`, through `scripts/e2e_stack.sh`) with its own database volume, demo
 data, `PORTAL_MODE=all_roles` and a stub face model (`backend/tests/face_stub/`), so tests never
 touch the real `hrms_*` volumes or the live face model. It uses no `backend/.env`.
 
 ```bash
-docker compose -f docker-compose.e2e.yml up -d --build      # web :5185, API :8031 (all roles) / :8032 (HR only), stub :9031
+bash scripts/e2e_stack.sh up                               # web :5205, API :8051 (all roles) / :8052 (HR only), stub :9051
 cd backend
 pytest -m unit                                              # in-process, no stack needed
-HR_API_URL=http://localhost:8031 HR_BACKEND_CONTAINER=hrms-e2e-backend-1 pytest -m "not llm"
-HR_API_URL=http://localhost:8032 pytest -m hr_only           # same API in PORTAL_MODE=hr_only
+HR_API_URL=http://localhost:8051 HR_BACKEND_CONTAINER=hrms-runs-backend-1 pytest -m "not llm"
+HR_API_URL=http://localhost:8052 pytest -m hr_only           # same API in PORTAL_MODE=hr_only
 cd ../frontend
 npx playwright install chromium                             # once
 npm run e2e                                                 # Playwright specs in e2e/
