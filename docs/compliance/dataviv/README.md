@@ -11,7 +11,7 @@
 ## What this is
 
 The parent folder (`docs/compliance/`) is written for a **customer** that runs the HRMS. This folder is the same
-kind of kit for **Dataviv**, the company that builds, releases, hosts (test site, cloud stacks) and supports the
+kind of kit for **Dataviv**, the company that builds, releases, hosts (the client's server, cloud stacks) and supports the
 HRMS. Dataviv uses it to get an **ISO/IEC 27001:2022 certificate** and a **SOC 2 report** in its own name.
 
 It is a starting point, not a certificate. The certificate comes only from an accredited certification body after
@@ -29,7 +29,7 @@ Dataviv still has to do. Do not sign a document until it says what Dataviv reall
 | `02_INFORMATION_SECURITY_POLICY.md` | Top-level policy, objectives, roles |
 | `03_ACCESS_CONTROL_POLICY.md` | Accounts on GitHub, servers, cloud, e-mail; support access to customer systems |
 | `04_ENCRYPTION_AND_KEYS.md` | Laptops, servers, backups, release signing keys, secrets in the repo and CI |
-| `05_BACKUP_AND_RESTORE.md` | Source code, test site, cloud stacks, company documents |
+| `05_BACKUP_AND_RESTORE.md` | Source code, the client's server, cloud stacks, company documents |
 | `06_CHANGE_MANAGEMENT.md` | Pull requests, releases, hotfixes, server changes, rollback |
 | `07_SECURE_DEVELOPMENT.md` | Branch protection, review, tests, scans (`scripts/security_scan.sh`), SBOM, signing |
 | `08_INCIDENT_RESPONSE.md` | Incidents at Dataviv, in the product, and telling customers |
@@ -43,7 +43,7 @@ Dataviv still has to do. Do not sign a document until it says what Dataviv reall
 
 ## Using the HRMS to run Dataviv's ISMS
 
-Dataviv runs one HRMS instance for its own staff (`<which stack, e.g. the public test site or a separate one>`).
+Dataviv runs one HRMS instance for its own staff (`<which stack: a separate one, not the client's>`).
 In that instance:
 
 | Screen | Used for |

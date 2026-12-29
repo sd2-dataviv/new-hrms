@@ -15,7 +15,7 @@
 | Code change | feature, fix, refactor, dependency bump, migration | a reviewer other than the author (PR approval) | the pull request |
 | Release | a new version of images and / or the Android app | Engineering lead | release tag, release notes, scan report |
 | Hotfix (emergency) | a security fix, a broken payroll calculation in the field | Engineering lead; reviewed within `<2 working days>` after | PR marked `hotfix`, incident or ticket link |
-| Hosted environment change | update of the test site or cloud stacks, server patches, firewall, DNS, TLS | Operations lead | change log; control plane update log |
+| Hosted environment change | update of the client's server or cloud stacks, server patches, firewall, DNS, TLS | Operations lead | change log; control plane update log |
 | ISMS / policy change | a new version of a policy here | Security owner; director for 02 | document version table |
 
 ## 2. Code changes
@@ -34,7 +34,8 @@
 1. Freeze: pick the commit; update the version (`HRMS_VERSION`, app `versionCode`).
 2. Run the full checks: unit tests, integration tests against a running stack, Playwright smoke, and
    `scripts/security_scan.sh` (reports to `docs/compliance/scans/<date>/`).
-3. Deploy to the local test stack (5195), then the public test site (5185); smoke test.
+3. Run the automated suites on the local test stack (5205) and the tester's checks on 5215; then update the
+   client's server (backup first, RUNBOOK §7); smoke test.
 4. Release notes: features, database changes, new settings, **security fixes** (with severity, without exploit
    detail before customers can update).
 5. Tag the commit (`v<version>`), push images with that tag and record their digests; build and sign the
@@ -60,7 +61,7 @@
 
 ## 6. Hosted environments
 
-- Updates of the test site use the documented update path (backup first, RUNBOOK §7); a failed update is rolled
+- Updates of the client's server use the documented update path (backup first, RUNBOOK §7); a failed update is rolled
   back (§10).
 - Server and DNS changes: noted in `<the change log>` with who, when, what, why and how checked.
 - Settings changed inside Dataviv's HRMS instance are recorded automatically in its audit log.

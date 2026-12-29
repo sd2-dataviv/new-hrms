@@ -24,7 +24,7 @@ confidential, correct and available. This policy sets the rules for the scope in
 | 3 | MFA on every account in scope (git host, cloud, e-mail, DNS, registry, password manager) | admin console exports, quarterly access review |
 | 4 | Critical security fixes released within `<7>` days, high within `<30>` days of being confirmed | corrective actions register |
 | 5 | Customers told of a security incident that affects them within `<48 hours>` of confirming it | incident register |
-| 6 | Public test site and cloud stacks available `<99.5 %>` a month; restore tested every quarter | uptime monitor, restore test log |
+| 6 | The client's server and cloud stacks available `<99.5 %>` a month; restore tested every quarter | uptime monitor, restore test log |
 | 7 | 100 % of staff sign the policies and finish the security course every 12 months | HR Policies sign-off %, Learning completions |
 
 ## 3. Principles

@@ -15,7 +15,7 @@
 | Shipping a security fix | `<2 days>` | customers on their own servers depend on Dataviv for fixes |
 | Cloud client stacks (when live) | `<4 hours>` | customers' HR, attendance and payroll run on them |
 | Support (answering customers) | 1 working day | payroll-day problems need fast help |
-| Public test site | `<2 days>` | demos and tester access |
+| The client's company (its own server) | `<1 working day>` | the client's HR, attendance and payroll run on it |
 | New features | weeks | no direct customer harm |
 
 ## 2. Scenarios
@@ -35,7 +35,7 @@
 ## 3. What is in place today
 
 - `[Today]` The product's documented install, update, rollback and restore (`docs/RUNBOOK.md`); a full restore
-  measured at 24 s for the test data; encrypted, watched backups with a monthly restore check on 5185.
+  measured at 24 s for the test data; encrypted, watched backups with a monthly restore check on the client's server.
 - `[Today]` Customers on their own servers keep running if Dataviv is down; they only lose updates and support.
 - `[To do]` Mirror of the repo, second registry, written runbook for "release without the git host / CI".
 - `[To do]` Second admin on every critical account (`03_...` §1).

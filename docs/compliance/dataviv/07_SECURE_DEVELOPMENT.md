@@ -54,7 +54,7 @@ changes code. First run: 2026-12-05.
 | Trivy | known vulnerabilities and secrets in the built images; config issues |
 | gitleaks | secrets in the repo |
 | syft | SBOM (CycloneDX) of the source and the images |
-| OWASP ZAP baseline | passive scan of the local test stack (5195 only) |
+| OWASP ZAP baseline | passive scan of the local test stack (5205 only) |
 
 - `[To do]` Run the script before every release and attach the report folder to the release. Run gitleaks and the
   dependency audits in CI on every pull request `<when CI exists>`.
@@ -81,11 +81,12 @@ changes code. First run: 2026-12-05.
 
 ## 8. Environments and test data
 
-- `[Today]` Development (5195) and the public test site (5185) are separate stacks with their own database, keys
-  and ports. 5185 is kept as a clean company.
+- `[Today]` The local test stacks (5205 for the automated suites, 5215 for the tester) and the client's company (its
+  own server) are separate stacks with their own database, keys and ports. The test stacks hold made-up data only;
+  5205 starts fresh for each run.
 - Customer production data is never used in development or test. Test data is made up or anonymised. A customer
   data set needed to reproduce a bug is handled under `11_...` and stays off test sites.
-- The ZAP scan and any other active testing target only Dataviv's own test stack.
+- The ZAP scan and any other active testing target only Dataviv's own test stacks.
 
 ## 9. Independent testing
 
