@@ -32,32 +32,6 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const ROUND_KIND = { joining: 'On Joining', yearly: 'Yearly', request: 'Asked Now' }
 const YES_NO = { yes: 'Yes', no: 'No', none: 'Not answered' }
 
-// The SOP's two yearly disclosures, as starting points (HR edits them before saving)
-const TEMPLATES = [
-  {
-    id: 'related', title: 'Related-Party Transactions Disclosure',
-    intro: 'Each year, and when you join, tell us about any business between the company and you, your close family or businesses you are connected with. Tell HR at once if something changes during the year.',
-    questions: [
-      { key: 'rp_any', kind: 'yes_no', text: 'Do you, or a close family member, have any business dealings with the company (as a supplier, customer, contractor or landlord)?' },
-      { key: 'rp_list', kind: 'table', text: 'List each dealing', columns: ['Related person or business', 'Relationship to you', 'Nature of the transaction', 'Approximate value'], when_yes: 'rp_any' },
-      { key: 'rp_director', kind: 'yes_no', text: 'Are you, or a close family member, a director or partner of a business that deals with the company?' },
-      { key: 'rp_dir_list', kind: 'table', text: 'List those businesses', columns: ['Business', 'Position held', 'Since'], when_yes: 'rp_director' },
-      { key: 'rp_other', kind: 'text', text: 'Anything else you should disclose', required: false },
-    ],
-  },
-  {
-    id: 'connected', title: 'Stock Exchange Connected Party Disclosure',
-    intro: 'The stock exchange rules ask us to keep a list of connected parties and their dealings in the company\'s shares. Connected parties are your spouse, children, parents, brothers and sisters, and companies you control.',
-    questions: [
-      { key: 'cp_shares', kind: 'yes_no', text: 'Do you or your connected parties hold shares in the company?' },
-      { key: 'cp_list', kind: 'table', text: 'List the holdings', columns: ['Name', 'Relationship to you', 'Number of shares', 'Held through (broker or account)'], when_yes: 'cp_shares' },
-      { key: 'cp_trades', kind: 'yes_no', text: 'Did you or your connected parties buy or sell the company\'s shares in the last 12 months?' },
-      { key: 'cp_trade_list', kind: 'table', text: 'List the trades', columns: ['Name', 'Date', 'Bought or sold', 'Number of shares'], when_yes: 'cp_trades' },
-      { key: 'cp_other', kind: 'text', text: 'Anything else you should disclose', required: false },
-    ],
-  },
-]
-
 let seq = 0
 const uid = () => { seq += 1; return `dq${seq}` }
 const toQuestion = (q) => ({ _k: uid(), key: q.key || '', kind: q.kind || 'yes_no', text: q.text || '', help: q.help || '', required: q.required !== false,
@@ -465,7 +439,7 @@ function FormsTab({ canChange, meta, onRounds }) {
         <Modal title="New Disclosure Form" onClose={() => setPicking(false)} testid="p14-onb-template">
           <div className="space-y-2">
             <p className="text-sm text-slate-600">Start from the SOP&apos;s form and change it, or write your own.</p>
-            {TEMPLATES.map((t) => (
+            {(meta?.templates || []).map((t) => (
               <button key={t.id} type="button" className="w-full text-start rounded-lg border border-slate-200 p-3 hover:bg-slate-50 min-h-11 flex items-start gap-2"
                 onClick={() => { setPicking(false); setEditing({ template: t }) }} data-testid={`p14-onb-template-${t.id}`}>
                 <FileText size={16} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" />

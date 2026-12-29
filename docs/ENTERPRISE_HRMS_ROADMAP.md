@@ -10692,3 +10692,20 @@ our application". No migration; stacked on §80 (`dc42c1e`).
 - **Still open:** what the client's answers unblock (the CCTV detection model, LMS enrolment and sign-in, a direct bank
   link, connectors, the adviser's figures); the SOP exit interview statements stay English (the client works in
   English).
+
+## 82. Phase 16: the client's SOP settings in one command: as built (2026-12-29)
+
+Plan: `docs/plans/2026-12-29-p16-sop-settings.md`. Owner, 2026-12-29: "jo set karna hai wo sab karo" (the client
+questions the SOPs answer). No migration; stacked on §81 (`f0fad39`).
+- **The command:** `backend/scripts/sop_settings.py` (logic in `services/sop_settings.py`): a dry run lists each
+  change; `--apply --by <full-HR email>` saves and audits each area (`sop_settings_applied`); a second run changes
+  nothing. Values are set; HR's own forms, channels, steps and policy fields are kept.
+- **What it sets:** hiring (advert approval, 48 hours' notice, Yes / No hire question, 3 days to answer an offer,
+  Sunday Gleaner and caribbeanjobs.com), probation (90 days, check-ins 30 and 60, reminder 14 days before), the
+  onboarding template "Staff (Onboarding SOP)" (ID card from The ID Man, business cards from Paperboy Ja., the
+  Sagicor Property pass and the SOP's other steps), retirement 65 / 60, the SOP exit interview form, and the two
+  yearly disclosures (related-party on; connected-party off until the client names who fills it in).
+- **Also:** Jamaica's probation default (90, 90, 14) in `COUNTRY_DEFAULTS`; the disclosure templates come from
+  `/disclosures/meta` (one copy for HR's editor and the command).
+- **Still open:** steps by grade, the counselling text, the regret signatory and the connected-party audience wait
+  for the client's answers (questions 29, 31-33).

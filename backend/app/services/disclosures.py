@@ -218,6 +218,38 @@ def save_form(db: Session, hr: Employee, data: dict, form: DisclosureForm | None
     return form
 
 
+# §82: the client's two yearly disclosures, as starting points (HR's editor and scripts/sop_settings.py use them)
+SOP_TEMPLATES = [
+    {"id": "related", "title": "Related-Party Transactions Disclosure",
+     "intro": "Each year, and when you join, tell us about any business between the company and you, your close family "
+              "or businesses you are connected with. Tell HR at once if something changes during the year.",
+     "questions": [
+         {"key": "rp_any", "kind": "yes_no", "text": "Do you, or a close family member, have any business dealings with "
+                                                     "the company (as a supplier, customer, contractor or landlord)?"},
+         {"key": "rp_list", "kind": "table", "text": "List each dealing", "when_yes": "rp_any",
+          "columns": ["Related person or business", "Relationship to you", "Nature of the transaction",
+                      "Approximate value"]},
+         {"key": "rp_director", "kind": "yes_no", "text": "Are you, or a close family member, a director or partner of a "
+                                                          "business that deals with the company?"},
+         {"key": "rp_dir_list", "kind": "table", "text": "List those businesses", "when_yes": "rp_director",
+          "columns": ["Business", "Position held", "Since"]},
+         {"key": "rp_other", "kind": "text", "text": "Anything else you should disclose", "required": False}]},
+    {"id": "connected", "title": "Stock Exchange Connected Party Disclosure",
+     "intro": "The stock exchange rules ask us to keep a list of connected parties and their dealings in the company's "
+              "shares. Connected parties are your spouse, children, parents, brothers and sisters, and companies you "
+              "control.",
+     "questions": [
+         {"key": "cp_shares", "kind": "yes_no", "text": "Do you or your connected parties hold shares in the company?"},
+         {"key": "cp_list", "kind": "table", "text": "List the holdings", "when_yes": "cp_shares",
+          "columns": ["Name", "Relationship to you", "Number of shares", "Held through (broker or account)"]},
+         {"key": "cp_trades", "kind": "yes_no", "text": "Did you or your connected parties buy or sell the company's "
+                                                        "shares in the last 12 months?"},
+         {"key": "cp_trade_list", "kind": "table", "text": "List the trades", "when_yes": "cp_trades",
+          "columns": ["Name", "Date", "Bought or sold", "Number of shares"]},
+         {"key": "cp_other", "kind": "text", "text": "Anything else you should disclose", "required": False}]},
+]
+
+
 def meta(db: Session) -> dict:
     """For HR's form editor: the grade levels in use (with their grades' names) and the companies."""
     from app.models.job import PayGrade
@@ -230,7 +262,7 @@ def meta(db: Session) -> dict:
     entities = [{"id": e.id, "name": e.name} for e in db.query(LegalEntity).filter(LegalEntity.is_active == True)  # noqa: E712
                 .order_by(LegalEntity.name) if ents is None or e.id in ents]
     return {"levels": [{"level": lv, "grades": names} for lv, names in sorted(levels.items())], "entities": entities,
-            "scoped": ents is not None}
+            "scoped": ents is not None, "templates": SOP_TEMPLATES}
 
 
 def visible_forms(db: Session) -> list[DisclosureForm]:

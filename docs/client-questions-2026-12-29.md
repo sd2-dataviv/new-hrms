@@ -68,6 +68,9 @@ We set these from public sources; each can be changed in the HRMS without new so
 
 ## 7. Settings we will make for you (please confirm or correct)
 
+We make 27, 28, 30, 31 (the suppliers), 32 (the related-party form) and 33 (the interview form) as your
+procedures describe them; each can be changed in the HRMS afterwards.
+
 28. Hiring: job adverts approved by the department manager before posting; at least 48 hours' notice for an
     interview; "Would you hire?" as Yes / No; channels Sunday Gleaner and caribbeanjobs.com (7 days each); offers
     answered within 3 working days.

@@ -37,6 +37,7 @@ COUNTRY_DEFAULTS = {
     "KW": (100, 0, 0),       # at most 100 days
     "OM": (90, 0, 7),        # at most 3 months
     "BH": (90, 90, 1),       # 3 to 6 months
+    "JM": (90, 90, 14),      # §82: the Onboarding SOP's 90 days; two weeks' notice as in the law
 }
 DEFAULT_CHECKINS = [30, 60, 90]
 

@@ -445,3 +445,12 @@ company are a setup question, not a bug (the client's values are listed under Se
 - **My Exit:** the exit's kind (Redundancy, Retirement, …) is in the person's language.
 - Browser spec: `frontend/e2e/p15_client_gaps.spec.js` (puts the signatory back).
 - Client questions to forward: `docs/client-questions-2026-12-29.md`.
+
+## §82 Phase 16 SOP Settings (branch `feat/p16-sop-settings`; roadmap §82)
+
+- Nothing new on the screens. The command `python backend/scripts/sop_settings.py` (dry run) and `--apply --by
+  <full-HR email>` set the client's SOP settings; after it, check: Hiring Settings (advert approval on, 48 hours,
+  Yes / No, the two channels), Probation (90 days, reminder 14 days before), Onboarding templates ("Staff (Onboarding
+  SOP)"), Exit Settings (65 / 60, the six-section interview form), Disclosures (the related-party form on, the
+  connected-party form off). Running it twice changes nothing.
+- Disclosures → New Form still offers the two SOP forms (now from the API).
