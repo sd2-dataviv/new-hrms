@@ -24,6 +24,16 @@
     <li>A pension under the Employees' Pension Scheme is claimed from the EPFO (Form 10D) once you are eligible.</li>
     <li>Your gratuity is part of the full and final settlement above.</li>
   </ul>
+  {% elif jamaica %}
+  <p><b>National Insurance and pension</b>{% if nis_number %} (NIS number {{ nis_number }}){% endif %}:</p>
+  <ul>
+    <li>Apply to the National Insurance Scheme (Ministry of Labour and Social Security)
+        for your NIS retirement pension at 65, with your NIS number. Ask HR for your NIS contribution letter to go
+        with the claim.</li>
+    {% if pension_name %}<li>Your pension from the company's plan, {{ pension_name }}, is claimed from the plan's
+        administrator under the plan's rules.</li>{% endif %}
+    <li>Everything the company pays you on leaving is in the full and final settlement above.</li>
+  </ul>
   {% else %}
   <p>Your end-of-service benefit is part of the full and final settlement above.</p>
   {% endif %}

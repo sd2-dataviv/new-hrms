@@ -14,6 +14,7 @@ Phase 13: exits.
   run_due(db)                          the scheduler: access off for exits whose last day has passed
   release / end_access_now             69: a confidential exit told to the person; access off at once with
                                        tasks for IT, Security and Finance (more in exit_playbooks)
+  jm_weekly / law_notice               §79: Jamaica's normal week's wage and the ETRP Act's notice pay in lieu
 """
 from __future__ import annotations
 
@@ -33,7 +34,8 @@ from app.services import org_scope
 
 log = logging.getLogger(__name__)
 SETTINGS_KEY = "exit"
-NOTICE_DEFAULTS = {"IN": 30, "AE": 30, "SA": 60, "QA": 30, "KW": 90, "OM": 30, "BH": 30}
+NOTICE_DEFAULTS = {"IN": 30, "AE": 30, "SA": 60, "QA": 30, "KW": 90, "OM": 30, "BH": 30, "JM": 14}
+GENDERS = ("male", "female")                        # §79: a company's retirement age may differ by these
 ALUMNI_DAYS = 365
 INTERVIEW_RATINGS = ("manager", "pay", "growth", "workload", "culture")
 EXIT_TEMPLATE_FLAG = "journey_exit_template_seeded"
@@ -60,6 +62,8 @@ def settings_of(db: Session) -> dict:
             "abandon_days": int(saved.get("abandon_days", ABANDON_DAYS)),
             "retirement_age": int(saved.get("retirement_age", RETIREMENT_AGE)),
             "retirement_ages": {str(k): int(v) for k, v in (saved.get("retirement_ages") or {}).items()},
+            "retirement_ages_by_gender": {str(k): {g: int(n) for g, n in (v or {}).items() if g in GENDERS}  # §79
+                                          for k, v in (saved.get("retirement_ages_by_gender") or {}).items()},
             "cover_months": {**COVER_MONTHS, **(saved.get("cover_months") or {})},
             "welfare_amounts": {str(k): float(v) for k, v in (saved.get("welfare_amounts") or {}).items()}}  # §77
 
@@ -78,11 +82,41 @@ def _age_ok(v) -> bool:
 
 
 def retirement_age_for(db: Session, emp: Employee) -> int:
-    """69: the company's retirement age, else the default; 0: none."""
+    """69: the company's retirement age, else the default; 0: none. §79: the company's age for their gender wins."""
     s = settings_of(db)
     ent = org_scope.entity_of(db, emp)
+    if ent is not None:
+        by_gender = s["retirement_ages_by_gender"].get(str(ent.id), {}).get((emp.gender or "").strip().lower())
+        if by_gender is not None:
+            return by_gender
     own = s["retirement_ages"].get(str(ent.id)) if ent else None
     return s["retirement_age"] if own is None else own
+
+
+def jm_weekly(emp: Employee, rules: dict) -> tuple[float, str]:
+    """§79: a normal week's wage and how: the month x 12 / 52, a day's rate x 5, an hour's x the week's hours."""
+    basis = emp.pay_basis or "monthly"
+    if basis == "monthly":
+        from app.services import jamaica_payroll
+        monthly = float(emp.monthly_salary or 0)
+        return round(jamaica_payroll.weekly_wage(monthly), 2), f"monthly pay {monthly:,.2f} x 12 / 52"
+    rate = float(emp.pay_rate or 0)
+    if basis == "hourly":
+        hours = float(rules.get("minimum_wage_weekly_hours") or 40)
+        return round(rate * hours, 2), f"hourly rate {rate:,.2f} x {hours:g} hours"
+    return round(rate * 5, 2), f"daily rate {rate:,.2f} x 5 days"
+
+
+def law_notice(db: Session, emp: Employee, last_day: date, reason: str) -> tuple[int, float, float]:
+    """§79: notice pay in lieu by law, (calendar days, weeks, years of service): Jamaica's employer notice for the
+    service (ETRP Act) on a redundancy; (0, 0, years) elsewhere."""
+    from app.services import india_compliance, jamaica_payroll
+    ent = org_scope.entity_of(db, emp)
+    years = jamaica_payroll.service_years(india_compliance.to_date(emp.join_date), last_day)
+    if reason != "redundancy" or not jamaica_payroll.is_jamaica(ent):
+        return 0, 0.0, years
+    weeks = jamaica_payroll.notice_weeks(india_compliance.rules_of(ent), years)
+    return int(round(weeks * 7)), weeks, years
 
 
 LAST_DAY_SLACK = 180          # a resignation's last day: at most this long after the notice ends
@@ -127,6 +161,34 @@ def save_settings(db: Session, changes: dict) -> dict:
                 errs.append({"loc": ["body", "retirement_ages", k], "msg": "0 (none) or 45 to 80", "type": "value_error"})
             else:
                 cur["retirement_ages"][str(k)] = v
+    if changes.get("retirement_ages_by_gender") is not None:     # §79: {company id: {male: age, female: age}}
+        from app.models.org import LegalEntity
+        known = {str(i) for (i,) in db.query(LegalEntity.id)}
+        for k, v in changes["retirement_ages_by_gender"].items():
+            loc = ["body", "retirement_ages_by_gender", k]
+            if str(k) not in known:
+                errs.append({"loc": loc, "msg": "Not a known company", "type": "value_error"})
+                continue
+            if v is None:
+                cur["retirement_ages_by_gender"].pop(str(k), None)
+                continue
+            if not isinstance(v, dict):
+                errs.append({"loc": loc, "msg": "An age for male and for female", "type": "value_error"})
+                continue
+            ages = dict(cur["retirement_ages_by_gender"].get(str(k), {}))
+            for g, n in v.items():
+                if g not in GENDERS:
+                    errs.append({"loc": [*loc, g], "msg": "male or female", "type": "value_error"})
+                elif n is None:
+                    ages.pop(g, None)
+                elif not _age_ok(n):
+                    errs.append({"loc": [*loc, g], "msg": "0 (none) or 45 to 80", "type": "value_error"})
+                else:
+                    ages[g] = n
+            if ages:
+                cur["retirement_ages_by_gender"][str(k)] = ages
+            else:
+                cur["retirement_ages_by_gender"].pop(str(k), None)
     for k, v in (changes.get("cover_months") or {}).items():
         if k not in KINDS:
             errs.append({"loc": ["body", "cover_months", k], "msg": "Not a kind of exit", "type": "value_error"})
@@ -440,7 +502,7 @@ def kin(raw) -> dict | None:
 
 def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str | None, last_day: date,
                 note: str | None = None, reports_to_id: int | None = None, *, confidential: bool = False,
-                notice_pay_days: int = 0, next_of_kin: dict | None = None) -> ExitCase:
+                notice_pay_days: int | None = 0, next_of_kin: dict | None = None) -> ExitCase:
     if kind not in KINDS or kind == "resignation":
         raise _err("kind", "Termination, redundancy, end of contract, absconding, retirement, death, not confirmed or other")
     if confidential and kind not in CONFIDENTIAL_KINDS:
@@ -452,6 +514,8 @@ def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str
     if open_case(db, emp.id):
         raise HTTPException(409, f"{emp.name} already has an exit in progress")
     family = kin(next_of_kin) or (kin(emp.emergency_contact) if kind in ("death", "absconding") else None)
+    if notice_pay_days is None:                            # §79: not given: the law's notice (Jamaica), else none
+        notice_pay_days = law_notice(db, emp, last_day, SETTLEMENT_REASON.get(kind, "other"))[0]
     case = ExitCase(employee_id=emp.id, kind=kind, started_by="hr", reason=(reason or "").strip()[:2000] or None,
                     status="requested", notice_days=notice_for(db, emp), manager_id=emp.reporting_manager_id,
                     created_by=hr.id, confidential=bool(confidential), notice_pay_days=int(notice_pay_days or 0),
@@ -1008,8 +1072,10 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
         from app.services import exit_extras
         out["resignation_file"] = exit_extras.resignation_letter_view(case)
     if hr:                                                     # §77: the leaving tax statement is India's
-        from app.services import india_compliance, org_scope
-        out["india"] = india_compliance.is_indian(org_scope.entity_of(db, e))
+        from app.services import india_compliance, jamaica_payroll, org_scope
+        ent_e = org_scope.entity_of(db, e)
+        out["india"] = india_compliance.is_indian(ent_e)
+        out["jamaica"] = jamaica_payroll.is_jamaica(ent_e)    # §79: the P45 and the NIS letter
     if hr:                                                     # 69
         from app.services import case_access
         out.update(confidential=bool(case.confidential), hidden=case.hidden,

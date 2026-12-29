@@ -272,6 +272,8 @@ app.include_router(org.router,            prefix="/api")
 app.include_router(compliance.router,     prefix="/api")
 app.include_router(overtime.router,       prefix="/api")
 app.include_router(gulf.router,           prefix="/api")
+from app.routers import jamaica as jamaica_router  # noqa: E402  §79
+app.include_router(jamaica_router.router, prefix="/api")
 app.include_router(devices.router,        prefix="/api")
 app.include_router(devices.photos_router, prefix="/api")
 app.include_router(messaging.router,      prefix="/api")

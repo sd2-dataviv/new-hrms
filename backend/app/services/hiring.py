@@ -152,6 +152,8 @@ def _row(db: Session, c: Candidate, code: str, existing: Employee | None) -> dic
         "uan": ids.get("uan") or "", "pan": ids.get("pan") or "",
         "bank_name": bank.get("bank_name") or "", "bank_account": bank.get("account_number") or "",
         "bank_ifsc": bank.get("ifsc") or "", "iban": bank.get("iban") or "",
+        "bank_routing_code": bank.get("branch_code") or "",                     # §79: Jamaica
+        "trn": ids.get("trn") or "", "nis_number": ids.get("nis_number") or "",
         "payment_mode": "bank" if (bank.get("account_number") or bank.get("iban")) else "",
     }
     return row

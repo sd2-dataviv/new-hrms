@@ -36,7 +36,8 @@ export const SECTION_LABELS = {
   faces: 'Face photos', consent: 'Consent',
 }
 export { DOC_LABELS }
-const REGIONS = [['IN', 'India'], ['GULF', 'Gulf (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain)']]
+const REGIONS = [['IN', 'India'], ['GULF', 'Gulf (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain)'], ['JM', 'Jamaica']]
+const REGION_NAME = { IN: 'India', GULF: 'the Gulf', JM: 'Jamaica' }
 const STATE = {
   empty: ['Not filled in', 'bg-slate-100 text-slate-600'],
   filled: ['Filled in, not sent yet', 'bg-amber-50 text-amber-800'],
@@ -218,7 +219,7 @@ function Files({ c, k, form, onView }) {
     <div className="space-y-2 text-sm">
       {required.length > 0 && (
         <p className="text-xs text-slate-500">
-          {(form.documents || []).length ? 'Needed by Day 1' : `Needed for ${form.region === 'GULF' ? 'the Gulf' : 'India'}`}: {required.map(docLabel).join(', ')}
+          {(form.documents || []).length ? 'Needed by Day 1' : `Needed for ${REGION_NAME[form.region] || 'India'}`}: {required.map(docLabel).join(', ')}
         </p>
       )}
       {missing.length > 0 && <p className="text-amber-800" data-testid="pb-docs-missing">Missing: {missing.map(docLabel).join(', ')}</p>}
@@ -421,11 +422,13 @@ function valueRows(k, v, form) {
   if (k === 'bank') {
     return [
       ['Account holder', v.holder], ['Account number', ltr(v.account_number)], ['IFSC', ltr(v.ifsc)], ['IBAN', ltr(v.iban)], ['Bank', v.bank_name],
+      ['Bank and branch code', ltr(v.branch_code)],
     ]
   }
   if (k === 'ids') {
     return [
       ['PAN', ltr(v.pan)], ['Aadhaar', v.aadhaar_last4 ? ltr(`•••• •••• ${v.aadhaar_last4}`) : null], ['UAN', ltr(v.uan)],
+      ['TRN', ltr(v.trn)], ['NIS number', ltr(v.nis_number)],
       ['Passport', ltr(v.passport_no)], ['Passport valid until', fmtDay(v.passport_expiry)], ['Passport country', v.passport_country],
       [NATIONAL_ID[form.country] || 'National ID', ltr(v.national_id)], ['Visa', ltr(v.visa_no)], ['Visa valid until', fmtDay(v.visa_expiry)],
     ]

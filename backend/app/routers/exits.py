@@ -16,7 +16,8 @@ Phase 13: exits.
   POST /exits/{id}/interview          the employee: {main_reason, ratings{...}, would_return, comments, anonymous}
   POST /exits/{id}/settlement         HR: F&F prefilled as a draft ({override} if clearance is open)
   POST /exits/{id}/letters            HR: relieving + experience letters, published
-  POST /exits/{id}/letters/{kind}     §77 HR: termination / labour_notice (HR's draft) / retirement / leaving_tax
+  POST /exits/{id}/letters/{kind}     §77 HR: termination / labour_notice (HR's draft) / retirement / leaving_tax;
+                                      §79 Jamaica: p45 / nis_contributions
   POST/GET /exits/{id}/resignation-letter   §77 the signed letter: the person while it is open, or HR
   POST /exits/{id}/end-access         HR: access off now (otherwise at the end of the last day); {urgent: true}:
                                       69: any approved exit, with tasks for IT, Security and Finance
@@ -76,7 +77,7 @@ class StartIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
     reports_to_id: Optional[int] = None
     confidential: bool = False                       # 69: termination, redundancy, not confirmed
-    notice_pay_days: int = Field(0, ge=0, le=365)    # 69: paid in lieu of notice
+    notice_pay_days: Optional[int] = Field(None, ge=0, le=365)   # 69: paid in lieu of notice; §79: none = the law's
     next_of_kin: Optional[KinIn] = None              # 69: default from the emergency contact (death, absconding)
 
 
@@ -119,6 +120,7 @@ class SettingsIn(BaseModel):
     abandon_days: Optional[int] = None               # 69: 0 = off
     retirement_age: Optional[int] = None             # 69: 0 = none
     retirement_ages: Optional[dict[str, Optional[int]]] = None   # 69: per company id; null = the default
+    retirement_ages_by_gender: Optional[dict[str, Optional[dict[str, Optional[int]]]]] = None   # §79: {id: {male, female}}
     cover_months: Optional[dict[str, int]] = None    # 69: health cover after the last day, by kind
     welfare_amounts: Optional[dict[str, Optional[float]]] = None   # §77: per company id; 0 or null = none
 
@@ -454,11 +456,11 @@ def letters(cid: int, request: Request, db: Session = Depends(get_db), current_u
 @router.post("/{cid}/letters/{kind}")
 def extra_letter(cid: int, kind: str, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
-    """§77: termination / labour_notice / retirement / leaving_tax (the last two carry pay: the pay area)."""
+    """§77: termination / labour_notice / retirement / leaving_tax; §79: p45 / nis_contributions (pay: the pay area)."""
     from app.core.dependencies import ensure_hr_area
     from app.services import exit_extras
     c = _case(db, cid, current_user)
-    if exit_extras.LETTER_KINDS.get(kind, (None, None, False))[2]:
+    if exit_extras.carries_pay(db, c, kind):
         ensure_hr_area(current_user, "pay", db, request)
     exit_extras.make_letter(db, c, current_user, kind, request=request)
     return svc.view(db, c, current_user)

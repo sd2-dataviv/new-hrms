@@ -44,7 +44,7 @@ LINK_COLS = ("record_id", "bill_id", "advance_id", "claim_id", "trip_id")
 FILES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "stored_documents", "payouts")
 # (per person, per batch) when a company has set none: India's, the Gulf's in AED / SAR / QAR, or in dinars and rials
 LIMITS = {"INR": (500_000.0, 10_000_000.0), "KWD": (5_000.0, 200_000.0), "BHD": (5_000.0, 200_000.0),
-          "OMR": (5_000.0, 200_000.0)}
+          "OMR": (5_000.0, 200_000.0), "JMD": (5_000_000.0, 500_000_000.0)}
 GULF_LIMITS = (50_000.0, 2_000_000.0)
 
 
@@ -130,6 +130,12 @@ def _is_gulf(ent) -> bool:
     return gulf_payroll.is_gulf(ent)
 
 
+def _is_jamaica(ent) -> bool:
+    """§79: a Jamaican company pays by the bank's layout file (account and bank / branch code, no IFSC)."""
+    from app.services import jamaica_payroll
+    return jamaica_payroll.is_jamaica(ent)
+
+
 def _today(ent) -> date:
     """Today where the company is (a pay date is past by its own calendar)."""
     from app.services import location_service
@@ -206,8 +212,8 @@ def save_account(db: Session, hr: Employee, entity_id: int | None, data: dict, r
     if ent is not None and _is_gulf(ent):
         raise _err(["entity_id"], "A Gulf company's paying IBAN, layout and limits are set on Compliance → Gulf → "
                                   "Bank File Settings")
-    if ent is not None and ent.payroll_pack != "india":
-        raise _err(["entity_id"], "Payment batches are for Indian and Gulf companies")
+    if ent is not None and ent.payroll_pack not in ("india", "jamaica"):
+        raise _err(["entity_id"], "Payment batches are for Indian, Jamaican and Gulf companies")
     ent_id = ent.id if ent is not None else None
     a = account_for(db, ent_id) or CompanyBankAccount(entity_id=ent_id)
     from app.services.field_security import looks_masked
@@ -219,7 +225,11 @@ def save_account(db: Session, hr: Employee, entity_id: int | None, data: dict, r
         a.account_number = v or None
     if "ifsc" in data:
         v = str(data["ifsc"] or "").strip().upper()
-        if v and not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", v):
+        if v and _is_jamaica(ent):                            # §79: the bank and branch code, e.g. 077035
+            v = re.sub(r"[\s|/-]", "", v)
+            if not re.fullmatch(r"[A-Z0-9]{3,11}", v):
+                raise _err(["ifsc"], "The bank and branch code: 3 to 11 letters or digits, e.g. 077035")
+        elif v and not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", v):
             raise _err(["ifsc"], "An IFSC such as HDFC0001234")
         a.ifsc = v or None
     for k in ("bank_name", "rzp_key_id", "rzp_account_number"):
@@ -255,6 +265,8 @@ def save_account(db: Session, hr: Employee, entity_id: int | None, data: dict, r
             setattr(a, k, v)
     if "verify_accounts" in data:
         a.verify_accounts = bool(data["verify_accounts"])
+    if a.provider == "razorpayx" and _is_jamaica(ent):
+        raise _err(["provider"], "RazorpayX is for Indian companies: a Jamaican company pays by bank file")
     if a.provider == "razorpayx" and not (a.rzp_key_id and a.rzp_key_secret and a.rzp_account_number):
         raise _err(["rzp_key_id"], "RazorpayX needs the key id, the key secret and the account number to pay from")
     a.updated_by = hr.id
@@ -300,6 +312,7 @@ def _candidates(db: Session, data: dict) -> tuple[list[PayrollRecord], str, int 
     source = data.get("source")
     entity_id = data.get("entity_id") or None
     gulf = _is_gulf(_company(db, entity_id)) if entity_id else False
+    gulf = gulf or (_is_jamaica(_company(db, entity_id)) if entity_id else False)   # §79: not India-only either
     if source == "month":
         y, m = int(data.get("year") or 0), int(data.get("month") or 0)
         if not (2000 <= y <= 2100 and 1 <= m <= 12):
@@ -546,6 +559,9 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
     dp = money_dp(currency)
     if gulf and mode == "payout":
         raise _err(["mode"], "A Gulf company pays by its WPS or bank file (RazorpayX is for India)")
+    jm = _is_jamaica(ent)
+    if jm and mode == "payout":
+        raise _err(["mode"], "A Jamaican company pays by bank file (RazorpayX is for India)")
     acct = account_for(db, entity_id)
     if mode == "payout" and (acct is None or acct.provider != "razorpayx"):
         raise _err(["mode"], "Set up RazorpayX for this company first (Payroll → Payouts → Settings)")
@@ -581,6 +597,9 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
             why = "Nothing to pay (net 0)"
         elif gulf:
             why = gulf_bank_files.person_problem(s, ent, fmt)
+        elif jm:
+            if not (s and s.payment_mode != "cash" and s.bank_account):
+                why = "Paid in cash, or no bank account on file"
         elif not (s and s.payment_mode != "cash" and s.bank_account and s.bank_ifsc):
             why = "Paid in cash, or no bank account on file"
         if why:
@@ -601,9 +620,10 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
             continue
         if acct is not None and acct.verify_accounts and s.bank_verified_at is None:
             flags.append("not_verified")
+        branch = s.bank_routing_code if jm else s.bank_ifsc         # §79: the bank and branch code
         lines.append(PayoutLine(record_id=r.id, employee_id=e.id, name=e.name, amount=amount,
-                                account_masked=mask(s.bank_account), account_hash=_hash(s.bank_account, s.bank_ifsc),
-                                ifsc=s.bank_ifsc, flags=flags or None, status="ready"))
+                                account_masked=mask(s.bank_account), account_hash=_hash(s.bank_account, branch),
+                                ifsc=branch, flags=flags or None, status="ready"))
     seen: dict[str, int] = {}
     for ln in lines:
         seen[ln.account_hash] = seen.get(ln.account_hash, 0) + 1
@@ -920,6 +940,7 @@ def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[
         name, data, _ = gulf_bank_files.batch_file(db, ent, rows, y, m, now, value_date)
     else:
         acct = account_for(db, b.entity_id)
+        jm_file = _is_jamaica(ent)
         bank_files.ensure_presets(db)
         layout = (acct.layout if acct is not None and acct.layout is not None
                   else db.query(BankFileLayout).filter(BankFileLayout.preset == "generic").first())
@@ -937,12 +958,14 @@ def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[
             if s is None or not s.bank_account:
                 missing.append(ln.name)
                 continue
-            rows.append({"name": ln.name if e or not s else s.name, "account": s.bank_account, "ifsc": s.bank_ifsc,
+            branch = getattr(s, "bank_routing_code", None) if jm_file else s.bank_ifsc     # §79
+            rows.append({"name": ln.name if e or not s else s.name, "account": s.bank_account, "ifsc": branch,
                          "amount": ln.amount, "narration": text[:30], "code": code,
                          "email": (e.email if e else getattr(s, "email", "")) or "",
                          "phone": (e.phone if e else getattr(s, "phone", "")) or "", "bank_name": s.bank_name or "",
                          "ref": f"HRMS{ln.id}", "bene_code": code})
-            kind = bank_files.pay_type(ln.amount, s.bank_ifsc, acct.ifsc if acct else None)
+            kind = (("same_bank" if branch and acct and acct.ifsc and branch[:3] == acct.ifsc[:3] else "neft")
+                    if jm_file else bank_files.pay_type(ln.amount, s.bank_ifsc, acct.ifsc if acct else None))
             ln.pay_mode = ln.pay_mode or ("IFT" if kind == "same_bank" else kind.upper())     # within the bank
         if missing:
             raise AppError(409, "No bank account on file for " + ", ".join(missing[:10]) + ": cancel this batch and "

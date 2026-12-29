@@ -10,6 +10,7 @@ import LoadError from '../components/LoadError'
 import ScopeRows from '../components/ScopeRows'
 import { EXPIRY_TONE } from '../components/IdDocuments'
 import GulfRules, { GULF_COUNTRIES, NATIONALS, gulfRulesBody } from '../components/GulfRules'
+import JamaicaRules, { JamaicaRegistrations, jamaicaRuleErrors, jamaicaRulesBody, jamaicaServerError, splitJamaicaRegistration } from '../components/JamaicaRules'
 import { errorText, fieldErrors } from '../services/errors'
 import { checkForm, checkField, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { splitErrors, FormError } from '../components/expenseCommon'
@@ -62,15 +63,22 @@ function registrationProblem(text) {
 
 function EntityModal({ entity, countries, onClose, limited = false }) {
   const qc = useQueryClient()
-  const [form, setForm] = useState(() => entity ? {
-    name: entity.name, legal_name: entity.legal_name || '', country: entity.country, currency: entity.currency,
-    timezone: entity.timezone, weekend_days: entity.weekend_days, address: entity.address || '',
-    registration: Object.entries(entity.registration || {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
-    rules: { ...FACTORY_DEFAULTS, ...LEAVER_DEFAULTS, ...(entity.rules || {}) },
-    pay_mode: entity.pay_mode || 'attendance', go_live: entity.go_live || '',
-    needs_check_pay: entity.needs_check_pay || 'paid',
-  } : { name: '', legal_name: '', country: 'AE', currency: '', timezone: '', weekend_days: null, address: '', registration: '', rules: null,
-    pay_mode: 'attendance', go_live: new Date().toLocaleDateString('en-CA'), needs_check_pay: 'paid' })
+  const [form, setForm] = useState(() => {
+    if (!entity) {
+      return { name: '', legal_name: '', country: 'AE', currency: '', timezone: '', weekend_days: null, address: '', registration: '', rules: null,
+        pay_mode: 'attendance', go_live: new Date().toLocaleDateString('en-CA'), needs_check_pay: 'paid', jm_reg: {} }
+    }
+    // §79: a Jamaican entity's registrations have their own fields; any other line stays in the text
+    const reg = entity.country === 'JM' ? splitJamaicaRegistration(entity.registration) : { jm: {}, rest: entity.registration || {} }
+    return {
+      name: entity.name, legal_name: entity.legal_name || '', country: entity.country, currency: entity.currency,
+      timezone: entity.timezone, weekend_days: entity.weekend_days, address: entity.address || '',
+      registration: Object.entries(reg.rest).map(([k, v]) => `${k}: ${v}`).join('\n'), jm_reg: reg.jm,
+      rules: { ...FACTORY_DEFAULTS, ...LEAVER_DEFAULTS, ...(entity.rules || {}) },
+      pay_mode: entity.pay_mode || 'attendance', go_live: entity.go_live || '',
+      needs_check_pay: entity.needs_check_pay || 'paid',
+    }
+  })
   const [start] = useState(form)
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -78,6 +86,8 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   const set = (k, v) => { setForm({ ...form, [k]: v }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const setRule = (k, v) => { setForm({ ...form, rules: { ...rules, [k]: v } }); setErrors((er) => ({ ...er, [`rule_${k}`]: undefined, rules: undefined })) }
+  const setReg = (k, v) => { setForm({ ...form, jm_reg: { ...form.jm_reg, [k]: v } }); setErrors((er) => ({ ...er, [`reg_${k}`]: undefined, registration: undefined })) }
+  const jm = form.country === 'JM'
   const pack = countries.find((c) => c.code === form.country)
   const rules = form.rules ?? { ...FACTORY_DEFAULTS, ...LEAVER_DEFAULTS, ...(pack?.rules || {}) }     // a new entity: its country's defaults
   const weekend = form.weekend_days ?? pack?.weekend ?? []
@@ -87,7 +97,15 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
     onSuccess: (e) => { qc.invalidateQueries({ queryKey: ['entities'] }); qc.invalidateQueries({ queryKey: ['shifts'] }); toast.success(`${e.name} saved${shiftNote(e.shifts)}`); onClose() },
     onError: (e) => {
       if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['entities'] })
-      const r = splitErrors(e, ['name', 'legal_name', 'currency', 'timezone', 'registration', 'weekend_days'], 'Could not save the entity')
+      const shown = ['name', 'legal_name', 'currency', 'timezone', 'registration', 'weekend_days']
+      const r = splitErrors(e, shown, 'Could not save the entity')
+      if (jm) {                                              // §79: a Jamaican rule or registration's message goes under its field
+        for (const k of ['rules', 'registration']) {
+          const hit = r.fields[k] && jamaicaServerError(k, r.fields[k])
+          if (hit) { r.fields[hit.field] = hit.text; delete r.fields[k] }
+        }
+        if (Object.keys(r.fields).length && Object.keys(r.fields).every((k) => shown.includes(k) || /^(rule|reg)_/.test(k))) r.text = ''
+      }
       setErrors(r.fields); setError(r.text); focusFirstError()
     },
   })
@@ -114,9 +132,16 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
       const m = checkField(rules.leave_per_days_worked, { required: true, label: 'Days worked', number: true, minNum: 1, maxNum: 60 })
       if (m) errs.rule_leave_per_days_worked = m
     }
+    let registration = parseRegistration(form.registration)
+    if (jm) {
+      Object.assign(errs, jamaicaRuleErrors(rules))
+      const reg = Object.fromEntries(Object.entries(form.jm_reg || {}).map(([k, v]) => [k, String(v || '').trim()]).filter(([, v]) => v))
+      if (reg.trn && !/^\d{9}$/.test(reg.trn.replace(/[\s-]/g, ''))) errs.reg_trn = 'TRN: 9 digits, e.g. 123-456-789'
+      registration = { ...registration, ...reg }
+    }
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     const body = {
-      name: form.name.trim(), legal_name: form.legal_name.trim() || null, address: form.address || null, registration: parseRegistration(form.registration),
+      name: form.name.trim(), legal_name: form.legal_name.trim() || null, address: form.address || null, registration,
       currency: cur || undefined, timezone: form.timezone.trim() || undefined, weekend_days: weekend,
       pay_mode: form.pay_mode, go_live: form.go_live || null, needs_check_pay: form.needs_check_pay || 'paid',
     }
@@ -128,6 +153,8 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
       body.rules.leave_per_days_worked = Number(rules.leave_per_days_worked)
     } else if (GULF_COUNTRIES.includes(form.country)) {
       body.rules = gulfRulesBody(rules, form.country)
+    } else if (jm) {
+      body.rules = jamaicaRulesBody(rules)
     }
     save.mutate(entity ? body : { ...body, country: form.country })
   }
@@ -209,7 +236,9 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
           </fieldset>
         )}
         {GULF_COUNTRIES.includes(form.country) && <GulfRules country={form.country} rules={rules} set={setRule} />}
-        <div><label className="label" htmlFor="en-reg">Registration Numbers <span className="font-normal text-slate-400">(one per line, e.g. "Trade licence: 123456", "PAN: ABCDE1234F")</span></label>
+        {jm && <JamaicaRules rules={rules} set={setRule} errors={errors} currency={form.currency.trim().toUpperCase() || pack?.currency} />}
+        {jm && <JamaicaRegistrations values={form.jm_reg || {}} set={setReg} errors={errors} />}
+        <div><label className="label" htmlFor="en-reg">{jm ? 'Other Registration Numbers' : 'Registration Numbers'} <span className="font-normal text-slate-400">(one per line, e.g. {jm ? '"Trade licence: 123456"' : '"Trade licence: 123456", "PAN: ABCDE1234F"'})</span></label>
           <textarea id="en-reg" className="input font-mono text-xs" rows={3} value={form.registration} onChange={(e) => set('registration', e.target.value)} {...invalidProps('en-reg', errors.registration)} />
           {errors.registration && <p id="en-reg-error" className="field-error" role="alert">{errors.registration}</p>}</div>
         <FormError text={error} testid="entity-error" />

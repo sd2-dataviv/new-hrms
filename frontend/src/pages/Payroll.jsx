@@ -61,6 +61,7 @@ export default function Payroll() {
   const fmt = (n) => money(n, result?.currency)          // the employee's entity's currency
   const showHijri = useHijri()
   const gulf = !!result && (result.allowances_total != null || result.social_employee != null)
+  const jm = gulf && result.allowances_total == null      // §79: Jamaica has statutory lines but no Gulf allowances
   // plan G: a question asked from this tab is about the month chosen here (Run Payroll names its own)
   useAiMonth(canCompute && tab === 'one' ? form.year : null, form.month)
 
@@ -214,7 +215,7 @@ export default function Payroll() {
 
           <p className="flex items-start gap-1.5 text-xs text-slate-500">
             <Info size={12} className="mt-0.5 shrink-0" />
-            HRA (40% of basic), overtime (the shift's rate; 2× in a factory), PF, ESI, TDS, Professional Tax and LWF are worked out automatically. Fines, canteen, uniform and loan instalments come from Compliance → Loans &amp; deductions. Gulf staff (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain): allowances, the country's overtime and social insurance instead, no income tax.
+            HRA (40% of basic), overtime (the shift's rate; 2× in a factory), PF, ESI, TDS, Professional Tax and LWF are worked out automatically. Fines, canteen, uniform and loan instalments come from Compliance → Loans &amp; deductions. Gulf staff (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain): allowances, the country's overtime and social insurance instead, no income tax. Jamaica: NIS, NHT, Education Tax, PAYE, HEART and the pension plan from the company's rules instead, no HRA.
           </p>
 
           <button
@@ -308,7 +309,7 @@ export default function Payroll() {
             <div className="space-y-2 text-sm">
               {[
                 [result.paid_days != null ? `Basic Salary (${+result.paid_days.toFixed(2)} of ${result.days_in_month} days)` : 'Basic Salary (attendance-prorated)', result.basic_salary],
-                ...(gulf ? (result.allowance_items || []).map((a) => [a.label, a.amount]) : [[result.structure_id ? 'HRA' : 'HRA (40% of Basic)', result.hra]]),
+                ...(jm ? [] : gulf ? (result.allowance_items || []).map((a) => [a.label, a.amount]) : [[result.structure_id ? 'HRA' : 'HRA (40% of Basic)', result.hra]]),
                 ...(!gulf ? (result.earning_items || []).map((i) => [i.label, i.amount]) : []),
                 ...(result.overtime_pay > 0 ? [[`Overtime Pay${result.overtime_hours ? ` (${result.overtime_hours} h)` : ''}`, result.overtime_pay]] : []),
                 ...(result.production_pay > 0 ? [[result.pay_basis === 'piece' ? 'Piece-rate pay' : 'Production incentive', result.production_pay]] : []),
@@ -333,7 +334,7 @@ export default function Payroll() {
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Deductions</p>
             <div className="space-y-2 text-sm">
               {[
-                ...(gulf ? (result.social_items || []).filter((i) => i.employee > 0).map((i) => [`${i.label} (employee)`, i.employee]) : [
+                ...(gulf ? (result.social_items || []).filter((i) => i.employee > 0).map((i) => [jm ? i.label : `${i.label} (employee)`, i.employee]) : [
                   ['Employee PF (12% of basic)', result.employee_pf],
                   ['ESI (0.75% — applicable ≤ ₹21,000 gross)', result.esi],
                   ['TDS / Income Tax (New Regime 2024-25)', result.tds],
@@ -373,7 +374,7 @@ export default function Payroll() {
           )}
 
           {/* Employer cost info */}
-          {!gulf && result.employer_items?.length > 0 ? (
+          {(!gulf || jm) && result.employer_items?.length > 0 ? (
             <div className="mb-5 text-sm bg-blue-50 rounded-[10px] px-4 py-3 space-y-1.5" data-testid="payroll-employer">
               <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Paid by the Company (Not Deducted)</p>
               {result.employer_items.map((i, idx) => (
@@ -387,17 +388,17 @@ export default function Payroll() {
                 <span className="font-semibold text-slate-900 tabular-nums shrink-0">{fmt((Number(result.gross_salary) || 0) + result.employer_items.reduce((s, i) => s + (Number(i.amount) || 0), 0))}</span>
               </div>
               {result.min_wage != null && (
-                <p className="text-xs text-slate-500">State minimum wage: <strong className={result.below_min_wage ? 'text-red-600' : 'text-blue-600'}>{fmt(result.min_wage)}</strong>{result.below_min_wage ? ' (paid below it)' : ''}</p>
+                <p className="text-xs text-slate-500">{jm ? 'Minimum wage' : 'State minimum wage'}: <strong className={result.below_min_wage ? 'text-red-600' : 'text-blue-600'}>{fmt(result.min_wage)}</strong>{result.below_min_wage ? ' (paid below it)' : ''}</p>
               )}
             </div>
           ) : (
           <div className="mb-5 text-xs text-slate-500 bg-blue-50 rounded-[10px] px-4 py-3 flex items-start gap-2">
             <Info size={13} className="mt-0.5 text-blue-400 shrink-0" />
-            <span>{gulf ? <>No income tax. Employer social insurance: <strong className="text-blue-600">{fmt(result.social_employer || 0)}</strong>{result.air_ticket_accrual ? <> · Air ticket accrued this month: <strong className="text-blue-600">{fmt(result.air_ticket_accrual)}</strong></> : null}</>
+            <span>{jm ? <>Employer contributions: <strong className="text-blue-600">{fmt(result.social_employer || 0)}</strong></> : gulf ? <>No income tax. Employer social insurance: <strong className="text-blue-600">{fmt(result.social_employer || 0)}</strong>{result.air_ticket_accrual ? <> · Air ticket accrued this month: <strong className="text-blue-600">{fmt(result.air_ticket_accrual)}</strong></> : null}</>
               : <>Employer PF contribution: <strong className="text-blue-600">{fmt(result.employer_pf)}</strong> (12% of basic — paid by company, not deducted from salary)</>}
               {!gulf && result.employer_esi > 0 && <> · Employer ESI: <strong className="text-blue-600">{fmt(result.employer_esi)}</strong></>}
               {result.lwf_employer > 0 && <> · Employer LWF: <strong className="text-blue-600">{fmt(result.lwf_employer)}</strong></>}
-              {result.min_wage != null && <> · State minimum wage: <strong className={result.below_min_wage ? 'text-red-600' : 'text-blue-600'}>{fmt(result.min_wage)}</strong>{result.below_min_wage ? ' (paid below it)' : ''}</>}</span>
+              {result.min_wage != null && <> · {jm ? 'Minimum wage' : 'State minimum wage'}: <strong className={result.below_min_wage ? 'text-red-600' : 'text-blue-600'}>{fmt(result.min_wage)}</strong>{result.below_min_wage ? ' (paid below it)' : ''}</>}</span>
           </div>
           )}
 

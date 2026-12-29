@@ -381,3 +381,30 @@ The smaller SOP items after phases 1-10. Run `bash scripts/tester_stack.sh statu
   back to Through the HRMS after testing.
 - Browser specs: `frontend/e2e/p12_approval_routes.spec.js`, `p12_case_access.spec.js`, `p12_performance_reports.spec.js`,
   `p12_bank_campaigns.spec.js`, `p12_live_video.spec.js` (each puts back what it changes).
+
+## §79 Phase 13 Jamaica Country Pack (branch `feat/jamaica-pack`; roadmap §79)
+
+Every figure is seeded from public sources and is to be confirmed by the client's adviser; a value that differs from
+your own reading of Jamaican law is a question for the owner, not a bug, unless the screen ignores the rule.
+- **Company:** Organisation → New Entity → Country Jamaica: JMD, America/Jamaica, Saturday-Sunday; Registrations (TRN
+  9 digits, NIS / NHT employer numbers, HEART, Companies Office) and the Jamaica Rules card (statutory rates, PAYE
+  thresholds by date, pension plan, minimum wage by date, leave, notice and redundancy tiers, holidays, breach hours).
+- **People:** an employee's Statutory Details shows TRN and NIS Number for a Jamaican company, masked with Show
+  (logged). Payroll warns when either is missing. A joiner at a Jamaican site gives the bank account (no IFSC / IBAN),
+  the TRN and the NIS number on the join link.
+- **Payslip:** NIS, NHT, Education Tax and PAYE are deductions; the employer's NIS, NHT, Education Tax and HEART show
+  under the employer's contributions; no HRA; amounts in JMD. Pay below the national minimum (J$17,000 a 40-hour week
+  from 1 Jul 2026) is warned.
+- **Returns:** Compliance → Monthly Files → Jamaica Returns: the S01 for a month (masked IDs on screen, full ones in
+  the Excel / CSV download, logged), the S02 for a year, Make P24s (each person finds their own under My Documents).
+  Statutory Dues lists the S01, due on the 14th.
+- **Holidays:** Attendance → Holidays → Load Jamaican Holidays for a Jamaican site (a second load adds nothing).
+  Leave: Leave Types → presets → Maternity Leave (Jamaica): 12 weeks, 8 paid.
+- **Exits:** a Jamaican redundancy's F&F has redundancy pay after 104 weeks' service with its working, and notice pay
+  by the service table when the notice field is left blank; no gratuity or end-of-service. Letters: the labour notice
+  goes to the Ministry of Labour and Social Security; P45 in place of India's leaving tax statement; an NIS
+  Contribution Letter on a retirement. Exit Settings → Retirement Age by Gender.
+- **Bank file:** Payroll → Payouts: a Jamaican company's bank account takes the bank and branch code (e.g. 077035);
+  layouts NCB, JN, Scotiabank and Jamaica ACH; RazorpayX is refused (India only).
+- **Privacy:** the breach log names the regulator (Information Commissioner for Jamaica) and the 72-hour report time.
+- Browser spec: `frontend/e2e/jamaica_pack.spec.js` (own company, site and people, made inactive afterwards).

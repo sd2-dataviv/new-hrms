@@ -10571,3 +10571,57 @@ Nothing changes for a company until HR uses it; the audit chain and the "sent" r
   desktop, 6 phone).
 - **Left open:** a restricted exit's letters are still listed under the person's Documents for other HR; whether the
   video gateway's address and sign-in belong on HR's Face Models tab or in the System Console (owner's call).
+
+## 79. Phase 13: the Jamaica country pack: as built (2026-12-29)
+
+Plan, decisions and checks: `docs/plans/2026-12-29-p13-jamaica-country-pack.md`; requirement
+`docs/requirements/jamaica-country-pack.md` (J1-J11, 18 criteria); ADR 0021 (a third pack, its statutory lines in the
+payslip's `social_items`). Owner, 2026-12-29: the SOPs' Jamaica points are in scope now (they were reference only
+since §66); "monthly only, plan and build the Jamaica country pack"; "build whatever is required in the shared
+files". Built from `main` f1d5d2d; alembic `a43aaf4edc5b` after `f9e35230ae45` (the person's TRN and NIS number,
+sealed). Every figure is seeded from public sources (2026-12-29) and kept as entity rules for the client's adviser to
+confirm; nothing changes for Indian or Gulf companies.
+- **Company:** country Jamaica (JMD, America/Jamaica, Saturday-Sunday, pack `jamaica`); registrations TRN (9 digits),
+  NIS and NHT employer numbers, HEART, Companies Office; the Jamaica Rules card (statutory rates and ceiling, PAYE
+  rates and dated thresholds, the pension plan, the dated minimum wage, leave days, notice and redundancy tiers, the
+  Sunday-to-Monday holiday rule, breach hours). New Jamaican entities' shifts pay overtime at 1.5 and holidays at 2.
+- **Payroll (ADR 0021):** NIS 3 % + 3 % up to a twelfth of J$5,000,000, NHT 2 % + 3 %, Education Tax 2.25 % + 3.5 % on
+  gross less NIS and pension, HEART 3 % (employer), the company pension plan (from joining or from confirmation;
+  off statutory income up to 20 %), PAYE per pay period at 25 % / 30 % over a twelfth of the threshold in force
+  (J$1,902,360 from 1 Apr 2026, J$2,003,496 announced from 1 Apr 2027). No HRA; the employer's lines also go to
+  `employer_items` (the payslip's employer contributions); `tds` stays India's. Warnings for a missing TRN or NIS
+  number and for pay under the national minimum (J$17,000 a 40-hour week from 1 Jul 2026).
+- **People:** TRN and NIS number on the statutory form, the bulk import and the join link (a Jamaican hire: account
+  and bank / branch code, TRN, NIS number; a photo ID by default), masked with the logged Show; one person per TRN;
+  vault kinds TRN card, NIS card, birth and marriage certificates, motor vehicle documents, the previous P45.
+- **Leave and holidays:** vacation 10 days (an editable 10-year figure), sick 10 days, leavers' vacation by days
+  worked (1 per 22), a day's pay at month x 12 / 260; the Maternity Leave (Jamaica) preset (84 days, 56 paid, after 52
+  weeks); Holidays → Load Jamaican Holidays (the ten days, Easter-based ones worked out, Sunday to Monday; once).
+- **Exits:** the Jamaican F&F has no gratuity or end-of-service; redundancy pay after 104 weeks' service by the ETRP
+  Act tiers (2 weeks a year to 10 years, then 3) with its working, none for misconduct; notice pay in lieu by the
+  service table (2 / 4 / 6 / 8 / 12 weeks) when the field is left blank, at a week's wage; the employee's notice 2
+  weeks; retirement ages by gender per company (Exit Settings). Letters: the labour notice to the Ministry of Labour
+  and Social Security with the redundancy working and a job description synopsis (pay HR only); the retirement
+  statement with NIS and the pension plan; the P45 in place of India's leaving tax statement; an NIS Contribution
+  Letter for a retiree.
+- **Returns:** Compliance → Monthly Files → Jamaica Returns: the S01 for a month (masked on screen, full in the logged
+  Excel / CSV; HEART not due under J$14,444 of payroll), the S02 for a year, Make P24s (one PDF per person in My
+  Documents; a re-run replaces that year's only). Statutory Dues: an S01 due on the 14th, in JMD; March shows the S02
+  and P24 due 31 March.
+- **Bank and privacy:** JMD salaries through payment batches with the account and bank / branch code (no IFSC);
+  layouts NCB, JN, Scotiabank and a generic Jamaica ACH; RazorpayX refused for Jamaica. The breach log names the
+  regulator per country (Information Commissioner for Jamaica) and counts the 72 hours to the report.
+- **Shared files touched:** `models/org.py`, `routers/org.py`, `routers/compliance.py`, `routers/documents.py`,
+  `services/payroll_service.py`, `services/payouts.py`, `services/bank_files.py`, `services/preboarding.py`,
+  `services/hiring.py`, `services/bulk_import.py`, `services/leave_policy.py`, `services/exits.py`,
+  `services/statutory_dues.py`, `services/privacy.py`, `core/access_areas.py` (`/api/jamaica`; the P24 preview is a
+  file), `main.py`, `ai/app_notes.json`; frontend `Organisation`, `Compliance`, `Payroll`, `Exits`, `JoinLink`,
+  `PrivacyAdmin`, `EmployeeDetail`, `Documents`, `StatutoryDetails`, `StatutoryDues`, `HolidaysModal`.
+- **Checks:** unit 3273 passed, 32 skipped, 2 failed (`test_leave_register_43a`, `test_rehire`: they fail the same way
+  on `main` on 29 December, a year-end date trap); PostgreSQL 32 passed (`test_jamaica_pg.py` 3); vite build (main
+  script 1,038,316 bytes), i18n, contrast and the app map pass; e2e on a fresh 5205 stack: `jamaica_pack.spec.js` 5
+  desktop + 1 phone (twice), 73 related desktop specs passed (compliance, dues, exits, Gulf, joiners, presets,
+  offboarding, organisation, payouts, payroll run, preboarding, privacy, §77, vault); screens checked at 1440 and 390 px.
+- **Left open (client's adviser):** cumulative PAYE and the previous employer's P45; age rules over 65; the 10-year
+  vacation figure; overtime rates; the weekend substitution of holidays; the redundancy 10th-year boundary and wage
+  base; TAJ upload formats; the banks' own file specifications; weekly or fortnightly pay (its own phase).

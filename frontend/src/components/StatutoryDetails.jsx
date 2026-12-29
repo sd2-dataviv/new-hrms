@@ -19,6 +19,8 @@ const FIELDS = [
   ['wps_person_id', 'Labour card no. / Iqama / QID / Civil ID / CPR', 'UAE: MOHRE no.; KSA: Iqama; QA: QID; KW, OM: Civil ID; BH: CPR'], ['iban', 'IBAN', 'AE07 0331 …'],
   ['bank_routing_code', 'Bank routing / bank code', 'UAE: 9 digits; Qatar, Oman: the bank code'],
 ]
+// §79: Jamaica's TRN and NIS number, first for a Jamaican company's people (or when one is saved)
+const JM_FIELDS = [['trn', 'TRN', '123-456-789'], ['nis_number', 'NIS Number', 'A123456']]
 // The server's formats (routers/compliance.py), checked without spaces and upper-cased as it does
 const FORMATS = {
   uan: [/^\d{12}$/, 'UAN: 12 digits'], esic_ip: [/^\d{10}$/, 'ESIC IP number: 10 digits'], pan: [/^[A-Z]{5}\d{4}[A-Z]$/, 'PAN: e.g. ABCDE1234F'],
@@ -26,26 +28,28 @@ const FORMATS = {
   iban: [/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/, 'IBAN: e.g. AE07 0331 2345 6789 0123 456'],
   bank_routing_code: [/^[A-Z0-9]{3,9}$/, 'Bank routing / bank code: 3 to 9 letters or digits (UAE: the 9-digit routing code)'],
   wps_person_id: [/^[A-Z0-9]{5,20}$/, 'Labour card / Iqama number: 5 to 20 letters or digits'],
+  trn: [/^\d{9}$/, 'TRN: 9 digits, e.g. 123-456-789'], nis_number: [/^[A-Z0-9]{6,12}$/, 'NIS number: 6 to 12 letters or digits, e.g. A123456'],
 }
+const DASHES_OK = ['trn', 'nis_number']
 const LIMITS = { pf_number: { max: 30 }, bank_name: { max: 100 } }
-const MAXLEN = { uan: 16, esic_ip: 14, pan: 12, bank_ifsc: 14, bank_account: 24, bank_routing_code: 12, wps_person_id: 26, iban: 44, pf_number: 30, bank_name: 100 }   // room for spaces, which the server drops
-const NUMERIC = ['uan', 'esic_ip', 'bank_account']
+const MAXLEN = { uan: 16, esic_ip: 14, pan: 12, bank_ifsc: 14, bank_account: 24, bank_routing_code: 12, wps_person_id: 26, iban: 44, pf_number: 30, bank_name: 100, trn: 13, nis_number: 16 }   // room for spaces, which the server drops
+const NUMERIC = ['uan', 'esic_ip', 'bank_account', 'trn']
 const masked = (v) => typeof v === 'string' && v.includes('•')
 
 /* India statutory and bank details (Phase 6 B): the PF ECR, ESIC file and bulk
  * NEFT file use them. HR edits; the employee sees theirs, masked. */
-export default function StatutoryDetails({ employeeId }) {
+export default function StatutoryDetails({ employeeId, entityId, currency }) {
   const { user, can } = useAuth()
   const isHR = user?.role === 'admin'
   return (
     <>
-      <StatutoryCard employeeId={employeeId} isHR={isHR} />
+      <StatutoryCard employeeId={employeeId} isHR={isHR} entityId={entityId} currency={currency} />
       {isHR && can('payroll.compute') && <PtExemptions employeeId={employeeId} />}
     </>
   )
 }
 
-function StatutoryCard({ employeeId, isHR }) {
+function StatutoryCard({ employeeId, isHR, entityId, currency }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -59,17 +63,21 @@ function StatutoryCard({ employeeId, isHR }) {
     queryKey: ['statutory', employeeId],
     queryFn: () => api.get(`/api/compliance/employees/${employeeId}/statutory`).then((r) => r.data),
   })
+  const ents = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data), enabled: isHR && !!entityId, staleTime: 300_000 })
+  const country = (ents.data || []).find((x) => x.id === entityId)?.country
+  const jm = country ? country === 'JM' : currency === 'JMD'
+  const fields = jm || data?.trn || data?.nis_number ? [...JM_FIELDS, ...FIELDS] : FIELDS
   useEffect(() => { if (data && !editing) setForm(data) }, [data, editing])
   // §66 phase 6: the full numbers come only through Show (each one logged)
-  const reveal = (fields) => api.post(`/api/compliance/employees/${employeeId}/statutory/reveal`, { fields }).then((r) => r.data)
+  const reveal = (keys) => api.post(`/api/compliance/employees/${employeeId}/statutory/reveal`, { fields: keys }).then((r) => r.data)
   const save = useMutation({
     mutationFn: (body) => api.put(`/api/compliance/employees/${employeeId}/statutory`, body).then((r) => r.data),
     onSuccess: (d) => { qc.setQueryData(['statutory', employeeId], d); setEditing(false); toast.success('Statutory details saved') },
-    onError: (e) => { const r = splitErrors(e, FIELDS.map(([k]) => k).concat('payment_mode'), 'Could not save the statutory details'); setErrors(r.fields); setError(r.text); focusFirstError() },
+    onError: (e) => { const r = splitErrors(e, fields.map(([k]) => k).concat('payment_mode'), 'Could not save the statutory details'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
   const openForm = (shown = {}) => {
     const f = { ...data, ...shown }
-    const still = FIELDS.map(([k]) => k).filter((k) => masked(f[k]))       // masked and not shown: left as they are
+    const still = fields.map(([k]) => k).filter((k) => masked(f[k]))       // masked and not shown: left as they are
     still.forEach((k) => { f[k] = '' })
     setForm(f); setStart(f); setKept(still); setErrors({}); setError(''); setEditing(true)
   }
@@ -78,18 +86,18 @@ function StatutoryCard({ employeeId, isHR }) {
     setOpening(true)
     try { openForm(await reveal(data.can_reveal)); setAsking(false) } catch (e) { toast.error(errorText(e, 'Could not show the numbers')) } finally { setOpening(false) }
   }
-  const dirty = editing && (FIELDS.some(([k]) => (form[k] || '') !== (start[k] || '')) || (form.payment_mode || 'bank') !== (start.payment_mode || 'bank'))
+  const dirty = editing && (fields.some(([k]) => (form[k] || '') !== (start[k] || '')) || (form.payment_mode || 'bank') !== (start.payment_mode || 'bank'))
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(form, LIMITS)
     for (const [k, [re, msg]] of Object.entries(FORMATS)) {
-      const v = String(form[k] || '').replace(/\s/g, '').toUpperCase()
+      const v = String(form[k] || '').replace(DASHES_OK.includes(k) ? /[\s-]/g : /\s/g, '').toUpperCase()
       if (v && (form[k] || '') !== (start[k] || '') && !re.test(v)) errs[k] = msg       // an unchanged value is the server's to judge
     }
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
-    const body = Object.fromEntries(FIELDS.filter(([k]) => !(kept.includes(k) && !form[k])).map(([k]) => [k, (form[k] || '').trim() || null]))
+    const body = Object.fromEntries(fields.filter(([k]) => !(kept.includes(k) && !form[k])).map(([k]) => [k, (form[k] || '').trim() || null]))
     save.mutate({ ...body, payment_mode: form.payment_mode || 'bank' })
   }
   const cancel = () => { if (confirmDiscard(dirty)) { setForm(data); setErrors({}); setError(''); setEditing(false) } }
@@ -107,9 +115,9 @@ function StatutoryCard({ employeeId, isHR }) {
       )}
       {isLoading ? <Loader2 className="animate-spin text-slate-400" size={18} /> : editing ? (
         <form onSubmit={submit} noValidate className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {FIELDS.map(([k, label, ph]) => (
+          {fields.map(([k, label, ph]) => (
             <div key={k} className="min-w-0"><label className="label" htmlFor={`st-${k}`}>{label}</label>
-              <input id={`st-${k}`} className={`input font-mono${['pan', 'bank_ifsc', 'iban', 'wps_person_id'].includes(k) ? ' uppercase' : ''}`}
+              <input id={`st-${k}`} className={`input font-mono${['pan', 'bank_ifsc', 'iban', 'wps_person_id', 'nis_number'].includes(k) ? ' uppercase' : ''}`}
                 placeholder={kept.includes(k) ? `${data?.[k]} (unchanged)` : ph} value={form[k] || ''}
                 maxLength={MAXLEN[k]} inputMode={NUMERIC.includes(k) ? 'numeric' : undefined} {...invalidProps(`st-${k}`, errors[k])}
                 onChange={(e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }} />
@@ -117,7 +125,7 @@ function StatutoryCard({ employeeId, isHR }) {
           ))}
           <div><label className="label" htmlFor="st-mode">Salary paid by</label>
             <select id="st-mode" className="input" value={form.payment_mode || 'bank'} onChange={(e) => setForm({ ...form, payment_mode: e.target.value })}>
-              <option value="bank">Bank transfer (NEFT file)</option><option value="cash">Cash (cash register)</option>
+              <option value="bank">{jm ? 'Bank transfer (bank file)' : 'Bank transfer (NEFT file)'}</option><option value="cash">Cash (cash register)</option>
             </select></div>
           <div className="sm:col-span-2"><FormError text={error} testid="statutory-error" /></div>
           <div className="sm:col-span-2 flex flex-wrap justify-end gap-2">
@@ -127,7 +135,7 @@ function StatutoryCard({ employeeId, isHR }) {
         </form>
       ) : (
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-          {FIELDS.map(([k, label]) => (
+          {fields.map(([k, label]) => (
             <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{label}</dt>
               <dd className="font-mono text-slate-800 [overflow-wrap:anywhere]">
                 {masked(data?.[k])

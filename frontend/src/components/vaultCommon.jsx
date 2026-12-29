@@ -24,6 +24,10 @@ const DEFAULT_KINDS = [
   ['degree', 'Degree / diploma', 'certificate'], ['trade_certificate', 'Trade certificate (ITI, ...)', 'certificate'],
   ['training_certificate', 'Training certificate', 'certificate'], ['medical_fitness', 'Medical fitness certificate', 'medical'],
   ['medical_insurance', 'Medical insurance', 'medical'], ['police_verification', 'Police verification', 'other'], ['other', 'Other', 'other'],
+  // §79: Jamaica
+  ['trn_card', 'TRN Card', 'id'], ['nis_card', 'NIS Card', 'id'], ['birth_certificate', 'Birth Certificate', 'id'],
+  ['marriage_certificate', 'Marriage Certificate', 'other'], ['vehicle_documents', 'Motor Vehicle Documents', 'licence'],
+  ['previous_p45', 'P45 From the Previous Employer', 'other'],
 ].map(([kind, label, category]) => ({ kind, label, category }))
 
 // These need an expiry date (the server says so too; this only saves a round trip)

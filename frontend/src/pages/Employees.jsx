@@ -109,9 +109,9 @@ const EMPTY_FORM = {
   nationality: '', outdoor: false, ramadan_hours: false, device_user_id: '', multi_site: false, line_id: '',
   custom: {},          // Phase 10 B: HR's own fields, by key
 }
-// Nationalities common on Indian and Gulf factory floors (ISO codes; any other code can be typed)
+// Nationalities common at Indian, Gulf and Jamaican sites (ISO codes; any other code can be typed)
 const NATIONALITIES = [['IN', 'India'], ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'],
-  ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain'], ['PK', 'Pakistan'], ['BD', 'Bangladesh'], ['NP', 'Nepal'],
+  ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain'], ['JM', 'Jamaica'], ['PK', 'Pakistan'], ['BD', 'Bangladesh'], ['NP', 'Nepal'],
   ['LK', 'Sri Lanka'], ['PH', 'Philippines'], ['EG', 'Egypt'], ['JO', 'Jordan'], ['SY', 'Syria'], ['YE', 'Yemen'],
   ['SD', 'Sudan'], ['ET', 'Ethiopia'], ['KE', 'Kenya'], ['UG', 'Uganda'], ['ID', 'Indonesia']]
 const SKILL_GRADES = [['unskilled', 'Unskilled'], ['semi_skilled', 'Semi-skilled'], ['skilled', 'Skilled'], ['highly_skilled', 'Highly skilled']]

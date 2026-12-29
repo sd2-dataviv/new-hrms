@@ -22,7 +22,8 @@ import { plural } from '../services/plural'
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const SHORT = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'short' }))
-const KINDS = [['pf', 'PF'], ['esi', 'ESI'], ['tds', 'TDS on salary'], ['tds_ns', 'TDS on contractors / fees'], ['pt', 'Professional tax'], ['lwf', 'Labour welfare fund']]
+const KINDS = [['pf', 'PF'], ['esi', 'ESI'], ['tds', 'TDS on salary'], ['tds_ns', 'TDS on contractors / fees'], ['pt', 'Professional tax'], ['lwf', 'Labour welfare fund'],
+  ['s01', 'S01 (Jamaica)']]
 const KIND_LABEL = Object.fromEntries(KINDS)
 const TDS_KINDS = ['tds', 'tds_ns']
 const STATUSES = [['due', 'Due'], ['part', 'Part paid'], ['paid', 'Paid'], ['late', 'Paid late'], ['overdue', 'Overdue']]
@@ -50,6 +51,9 @@ const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(
 const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return { year: d.getFullYear(), month: d.getMonth() + 1 } }
 const thisMonth = () => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() + 1 } }
 const inr = (n) => money(Number(n) || 0, 'INR')
+// §79: a due in its company's currency (Jamaica's S01 is in JMD)
+const curOf = (d) => d?.currency || (d?.kind === 's01' ? 'JMD' : 'INR')
+const dueMoney = (d, n) => money(Number(n) || 0, curOf(d))
 const monthOf = (d) => `${SHORT[d.month - 1]} ${d.year}`
 const kindText = (d) => (d.kind_label && d.kind_label !== d.kind ? d.kind_label : KIND_LABEL[d.kind] || d.kind_label || d.kind)
 const what = (d) => `${kindText(d)}${d.state ? ` · ${d.state}` : ''}`
@@ -182,7 +186,7 @@ function ChallanForm({ due, onDone, onCancel }) {
           {err('paid_on')}
         </div>
         <div>
-          <label className="label label-req" htmlFor={id('amount')}>Amount (₹)</label>
+          <label className="label label-req" htmlFor={id('amount')}>Amount ({curOf(due) === 'INR' ? '₹' : curOf(due)})</label>
           <input id={id('amount')} type="number" inputMode="decimal" step="0.01" min="0.01" className="input" value={f.amount} onChange={set('amount')} {...aria('amount')} />
           {err('amount')}
         </div>
@@ -232,7 +236,7 @@ function ChallanList({ due }) {
         <li key={c.id} className="text-xs text-slate-700" data-testid={`challan-${c.id}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-mono break-all" dir="ltr">{c.reference}</span>
-            <span>{inr(c.amount)}</span>
+            <span>{dueMoney(due, c.amount)}</span>
             <span className="text-slate-500">{dateText(c.paid_on)}</span>
             {c.late && <span className={`${pill} bg-amber-100 text-amber-800`}>late</span>}
             {c.has_file && (
@@ -327,22 +331,23 @@ function Register() {
                   return (
                     <Fragment key={d.id}>
                     <tr className="align-top" data-testid={`due-${d.id}`}>
-                      <td className="px-3 py-3 font-medium text-slate-900">{kindText(d)}{d.state && <span className="block text-xs font-normal text-slate-500">{d.state}</span>}</td>
+                      <td className="px-3 py-3 font-medium text-slate-900">{kindText(d)}{d.state && <span className="block text-xs font-normal text-slate-500">{d.state}</span>}
+                        {d.kind === 's01' && <Link to="/compliance?tab=files&view=jamaica" className="block text-xs font-normal text-brand-700 hover:underline" data-testid={`due-s01-open-${d.id}`}>Open the S01</Link>}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{monthOf(d)}</td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        {inr(d.amount)}
-                        {split && <span className="block text-xs text-slate-500">Employee {inr(d.detail.employee)} · Employer {inr(d.detail.employer)}</span>}
+                        {dueMoney(d, d.amount)}
+                        {split && <span className="block text-xs text-slate-500">Employee {dueMoney(d, d.detail.employee)} · Employer {dueMoney(d, d.detail.employer)}</span>}
                       </td>
                       <td className="px-3 py-3">{d.people}</td>
                       <td className="px-3 py-3 whitespace-nowrap">{dateText(d.due_date)}</td>
                       <td className="px-3 py-3"><DueStatusChip status={d.status} testid={`due-status-${d.id}`} /></td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        {inr(d.paid)}
-                        {d.status === 'part' && d.short != null && <span className="block text-xs text-amber-800">{inr(d.short)} still to pay</span>}
+                        {dueMoney(d, d.paid)}
+                        {d.status === 'part' && d.short != null && <span className="block text-xs text-amber-800">{dueMoney(d, d.short)} still to pay</span>}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         {d.late_cost == null ? <span className="text-xs text-slate-400" title="Per state: not estimated">—</span>
-                          : Number(d.late_cost) > 0 ? <span className="text-red-700" title="An estimate: an advisor confirms">~{inr(d.late_cost)}</span>
+                          : Number(d.late_cost) > 0 ? <span className="text-red-700" title="An estimate: an advisor confirms">~{dueMoney(d, d.late_cost)}</span>
                             : <span className="text-slate-400">None</span>}
                       </td>
                       <td className="px-3 py-3 min-w-[16rem]"><ChallanList due={d} /></td>
@@ -366,7 +371,7 @@ function Register() {
             </table>
           </div>
         )}
-        <p className="mt-2 text-xs text-slate-500">Pay and file on the government portals (EPFO, ESIC, TIN 2.0, the state PT / LWF sites), then record the challan here. Late cost is an estimate — an advisor confirms.</p>
+        <p className="mt-2 text-xs text-slate-500">Pay and file on the government portals (EPFO, ESIC, TIN 2.0, the state PT / LWF sites; TAJ e-Services for Jamaica), then record the challan here. Late cost is an estimate — an advisor confirms.</p>
       </div>
     </div>
   )
@@ -382,8 +387,8 @@ function Calendar() {
     enabled: ym.year >= 2000 && ym.year <= 2100,
   })
   const items = q.data ? [
-    ...q.data.dues.map((d) => ({ key: `d${d.id}`, date: d.due_date, label: `${what(d)} for ${monthOf(d)}`, sub: Number(leftOf(d)) > 0 && !['paid', 'late'].includes(d.status) ? `${inr(leftOf(d))} to pay` : inr(d.amount), chip: <DueStatusChip status={d.status} /> })),
-    ...q.data.returns.map((r, i) => ({ key: `r${i}`, date: r.due_date, label: r.label, sub: 'File on the TIN / TRACES portal', chip: <span className={`${pill} bg-sky-50 text-sky-700`}>{r.kind === 'certificate' ? 'Certificate' : 'Return'}</span> })),
+    ...q.data.dues.map((d) => ({ key: `d${d.id}`, date: d.due_date, label: `${what(d)} for ${monthOf(d)}`, sub: Number(leftOf(d)) > 0 && !['paid', 'late'].includes(d.status) ? `${dueMoney(d, leftOf(d))} to pay` : dueMoney(d, d.amount), chip: <DueStatusChip status={d.status} /> })),
+    ...q.data.returns.map((r, i) => ({ key: `r${i}`, date: r.due_date, label: r.label, sub: /Jamaica/.test(r.label) ? 'File on TAJ e-Services' : 'File on the TIN / TRACES portal', chip: <span className={`${pill} bg-sky-50 text-sky-700`}>{r.kind === 'certificate' ? 'Certificate' : 'Return'}</span> })),
     ...(q.data.licences || []).map((l) => ({ key: `l${l.agency_id}`, date: l.date, label: `${l.agency}: contract labour licence ends`, sub: l.licence_no ? `Licence ${l.licence_no}` : 'Renew it before this day', chip: <span className={`${pill} bg-amber-50 text-amber-700`}>Licence</span> })),
   ].sort((a, b) => a.date.localeCompare(b.date)) : []
   return (
@@ -823,7 +828,7 @@ export function DueSoonCard() {
           <li key={d.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid={`due-soon-${d.id}`}>
             <span className="text-sm text-slate-900 min-w-0">{what(d)} <span className="text-slate-500">· {monthOf(d)}</span></span>
             <span className="flex items-center gap-2 text-xs text-slate-600">
-              <span className="font-medium text-slate-900">{inr(leftOf(d))}</span>
+              <span className="font-medium text-slate-900">{dueMoney(d, leftOf(d))}</span>
               <span>due {dateText(d.due_date)}</span>
               <DueStatusChip status={d.status} />
             </span>

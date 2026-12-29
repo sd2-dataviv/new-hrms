@@ -82,6 +82,9 @@ class EmployeeStatutory(Base):
     iban              = Column(SealedString(200), nullable=True)
     bank_routing_code = Column(String(9), nullable=True)
     bank_changed_at   = Column(DateTime, nullable=True)     # Phase 14 F: payroll flags a change in the month
+    # §79 (Jamaica): the Taxpayer Registration Number (9 digits) and the NIS number, sealed like PAN and UAN
+    trn               = Column(SealedString(200), nullable=True)
+    nis_number        = Column(SealedString(200), nullable=True)
     # Roadmap 26 A: the RazorpayX contact / fund account made for this bank account (again when it changes)
     rzp_contact_id      = Column(String(40), nullable=True)
     rzp_fund_account_id = Column(String(40), nullable=True)

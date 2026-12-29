@@ -52,9 +52,9 @@ _EMAIL = TypeAdapter(EmailStr)
 _YES, _NO = {"yes", "y", "true", "1", "haan", "ha"}, {"no", "n", "false", "0", "nahi", ""}
 _STAT_PREFIX = {"UAN": "uan", "ESIC IP number": "esic_ip", "PAN": "pan", "IFSC": "bank_ifsc",
                 "Bank account": "bank_account", "IBAN": "iban", "Bank routing / bank code": "bank_routing_code",
-                "Labour card / Iqama number": "wps_person_id"}
+                "Labour card / Iqama number": "wps_person_id", "TRN": "trn", "NIS number": "nis_number"}
 STATUTORY_KEYS = ("uan", "pf_number", "esic_ip", "pan", "bank_name", "bank_account", "bank_ifsc", "payment_mode",
-                  "wps_person_id", "iban", "bank_routing_code")
+                  "wps_person_id", "iban", "bank_routing_code", "trn", "nis_number")       # §79: Jamaica
 
 
 # 28 P, part 5: the column names other HRMS exports use (Keka, greytHR, Zoho People, RazorpayX Payroll and the
@@ -130,6 +130,7 @@ KINDS = {
             C("payment_mode", "Payment mode", help="bank or cash"),
             C("wps_person_id", "Labour card / Iqama / QID / Civil ID / CPR"),
             C("iban", "IBAN"), C("bank_routing_code", "Bank routing / bank code"),
+            C("trn", "TRN (Jamaica)", help="9 digits"), C("nis_number", "NIS number (Jamaica)"),
         ],
     },
     "leave_balances": {

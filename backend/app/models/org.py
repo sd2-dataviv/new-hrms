@@ -29,6 +29,7 @@ COUNTRIES = {
     "KW": {"name": "Kuwait", "currency": "KWD", "timezone": "Asia/Kuwait", "weekend": [4, 5], "pack": "kuwait"},
     "OM": {"name": "Oman", "currency": "OMR", "timezone": "Asia/Muscat", "weekend": [4, 5], "pack": "oman"},
     "BH": {"name": "Bahrain", "currency": "BHD", "timezone": "Asia/Bahrain", "weekend": [4, 5], "pack": "bahrain"},
+    "JM": {"name": "Jamaica", "currency": "JMD", "timezone": "America/Jamaica", "weekend": [5, 6], "pack": "jamaica"},
 }
 # date.weekday(): Mon=0 .. Sun=6. UAE: Saturday-Sunday since 2022; the others Friday-Saturday.
 
@@ -188,16 +189,54 @@ BAHRAIN_RULES = {**_TIERED, "ot_night_start": "21:00", "ot_night_end": "06:00", 
                               {"label": "SIO end-of-service (after 3 years)", "applies": "others",
                                "employee_percent": 0.0, "employer_percent": 8.4, "wage": "basic_housing", "min": 0.0,
                                "cap": 4000.0, "from_years": 3}]}
+# §79: Jamaica. Seeded from public sources on 2026-12-29 (TAJ thresholds, NIS, NHT, Education Tax, HEART/NSTA,
+# the Minimum Wage and Holidays with Pay Orders, the ETRP Act); every figure is data to confirm with the client's adviser.
+JAMAICA_RULES = {
+    "nis_employee_percent": 3.0, "nis_employer_percent": 3.0,
+    "nis_yearly_ceiling": 5000000.0,           # insurable pay a year; applied per month (a twelfth)
+    "nht_employee_percent": 2.0, "nht_employer_percent": 3.0,
+    "edtax_employee_percent": 2.25, "edtax_employer_percent": 3.5,
+    "heart_employer_percent": 3.0,
+    "heart_min_monthly_payroll": 14444.0,      # no HEART when the month's whole payroll is at most this (S01)
+    "paye_rate": 25.0, "paye_higher_rate": 30.0,
+    "paye_higher_from_yearly": 6000000.0,      # statutory income a year above this: the higher rate
+    # the yearly tax-free threshold, dated (the month's last day picks the row)
+    "paye_threshold_schedule": [{"from": "2025-04-01", "yearly": 1799376.0},
+                                {"from": "2026-04-01", "yearly": 1902360.0},
+                                {"from": "2027-04-01", "yearly": 2003496.0}],
+    "pension_name": "",                        # e.g. the approved superannuation plan ("" = no plan)
+    "pension_employee_percent": 0.0, "pension_employer_percent": 0.0,
+    "pension_tax_cap_percent": 20.0,           # approved pension off statutory income, at most this % of gross
+    "pension_from": "joining",                 # joining / confirmation (after probation)
+    "minimum_wage_schedule": [{"from": "2025-06-01", "weekly": 16000.0}, {"from": "2026-07-01", "weekly": 17000.0}],
+    "minimum_wage_weekly_hours": 40.0,
+    "annual_leave_days": 10.0,                 # Holidays with Pay Order: 2 weeks after 220 days worked
+    "annual_leave_days_after_10y": 10.0,       # some employers give 15: the adviser confirms
+    "sick_leave_days": 10.0,                   # after 110 days worked
+    "leaver_leave": "days_worked",
+    "leave_per_days_worked": 22.0,             # 1 day of vacation for 22 days worked
+    "encashment_divisor": 21.67,               # a day's pay: the month x 12 / 260 working days
+    "notice_tiers": [{"under_years": 5, "weeks": 2}, {"under_years": 10, "weeks": 4},
+                     {"under_years": 15, "weeks": 6}, {"under_years": 20, "weeks": 8},
+                     {"under_years": None, "weeks": 12}],     # the employer's notice by years of service
+    "redundancy_min_weeks": 104.0,             # continuous service before redundancy pay is due
+    "redundancy_tiers": [{"years": 10, "weeks": 2}, {"years": None, "weeks": 3}],   # weeks' pay a year of service
+    "holiday_sunday_to_monday": True,          # a public holiday on a Sunday is kept on the Monday
+    "data_breach_hours": 72.0,                 # Data Protection Act 2020: report to the Information Commissioner
+}
 RULES_BY_PACK = {"india": ENTITY_RULE_DEFAULTS, "uae": UAE_RULES, "ksa": KSA_RULES, "qatar": QATAR_RULES,
-                 "kuwait": KUWAIT_RULES, "oman": OMAN_RULES, "bahrain": BAHRAIN_RULES}
-ALL_RULE_DEFAULTS = {**QATAR_RULES, **KSA_RULES, **UAE_RULES, **ENTITY_RULE_DEFAULTS}   # every known key (for validation)
+                 "kuwait": KUWAIT_RULES, "oman": OMAN_RULES, "bahrain": BAHRAIN_RULES, "jamaica": JAMAICA_RULES}
+ALL_RULE_DEFAULTS = {**JAMAICA_RULES, **QATAR_RULES, **KSA_RULES, **UAE_RULES, **ENTITY_RULE_DEFAULTS}   # every known key (for validation)
 SKILL_GRADES = ("unskilled", "semi_skilled", "skilled", "highly_skilled")
 
 ID_DOCUMENT_KINDS = ("passport", "visa", "residence_id", "work_permit", "labour_card", "medical_insurance",
                      "licence", "other",
                      # Phase 14 D: the document vault
                      "national_id", "driving_licence", "forklift_licence", "crane_licence", "degree",
-                     "trade_certificate", "training_certificate", "medical_fitness", "police_verification")
+                     "trade_certificate", "training_certificate", "medical_fitness", "police_verification",
+                     # §79: Jamaica
+                     "trn_card", "nis_card", "birth_certificate", "marriage_certificate", "vehicle_documents",
+                     "previous_p45")
 ID_DOCUMENT_LABELS = {"passport": "Passport", "visa": "Visa", "residence_id": "Residence ID (Emirates ID / Iqama)",
                       "work_permit": "Work permit", "labour_card": "Labour card",
                       "medical_insurance": "Medical insurance", "licence": "Licence", "other": "Other",
@@ -205,14 +244,20 @@ ID_DOCUMENT_LABELS = {"passport": "Passport", "visa": "Visa", "residence_id": "R
                       "forklift_licence": "Forklift licence", "crane_licence": "Crane / hoist licence",
                       "degree": "Degree / diploma", "trade_certificate": "Trade certificate (ITI, ...)",
                       "training_certificate": "Training certificate", "medical_fitness": "Medical fitness certificate",
-                      "police_verification": "Police verification"}
+                      "police_verification": "Police verification",
+                      "trn_card": "TRN card", "nis_card": "NIS card", "birth_certificate": "Birth certificate",
+                      "marriage_certificate": "Marriage certificate",
+                      "vehicle_documents": "Motor vehicle documents (fitness, registration, insurance)",
+                      "previous_p45": "P45 from the previous employer"}
 # Phase 14 D: how "My documents" groups them
 ID_DOCUMENT_CATEGORY = {"passport": "id", "national_id": "id", "residence_id": "id",
                         "visa": "permit", "work_permit": "permit", "labour_card": "permit",
                         "licence": "licence", "driving_licence": "licence", "forklift_licence": "licence",
                         "crane_licence": "licence", "degree": "certificate", "trade_certificate": "certificate",
                         "training_certificate": "certificate", "medical_fitness": "medical",
-                        "medical_insurance": "medical", "police_verification": "other", "other": "other"}
+                        "medical_insurance": "medical", "police_verification": "other", "other": "other",
+                        "trn_card": "id", "nis_card": "id", "birth_certificate": "id", "marriage_certificate": "other",
+                        "vehicle_documents": "licence", "previous_p45": "other"}
 ID_DOCUMENT_STATUSES = ("pending", "verified", "rejected")
 # An expired one of these means the person may not work (the Roster warns)
 WORK_AUTH_KINDS = ("visa", "residence_id", "work_permit", "labour_card")

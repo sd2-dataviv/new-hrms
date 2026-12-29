@@ -39,7 +39,8 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                  "/api/payouts", "/api/payees", "/api/tax", "/api/benchmarks", "/api/agencies", "/api/incentives")),
     "expenses": ("Expenses", "Claims and reimbursements", ("/api/expenses",)),
     "compliance": ("Compliance", "Statutory files, dues and challans, PT and LWF, minimum wages, Gulf WPS, "
-                   "contract labour", ("/api/compliance", "/api/gulf", "/api/contract-labour")),
+                   "contract labour", ("/api/compliance", "/api/gulf", "/api/contract-labour",
+                                       "/api/jamaica")),                  # §79
     "benefits": ("Benefits", "Plans and enrolment", ("/api/benefits",)),
     "documents": ("Documents", "Letters, vault, e-sign and agreements",
                   ("/api/documents", "/api/vault", "/api/agreements", "/api/esign")),
@@ -101,7 +102,8 @@ _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"
 # a POST that reads and hands over a file (a report export)
 _FILE_POST = re.compile(r"^/api/(report-builder/(run|builtin/[^/]+/run)|compliance/draft-report)$")
 # a GET that hands over a file (the same rule the export log uses)
-_FILE = re.compile(r"(\.(xlsx|xls|csv|pdf|txt|zip|sif|json)$)|-sif$|/(export|download|file|files|proof|preboarding)(/|$)")
+_FILE = re.compile(r"(\.(xlsx|xls|csv|pdf|txt|zip|sif|json)$)|-sif$|/(export|download|file|files|proof|preboarding)(/|$)"
+                   r"|/jamaica/p24/\d+$")                          # §79: the P24 preview is a PDF
 _SAFE = frozenset({"GET", "HEAD", "OPTIONS"})
 
 _PREFIXES = sorted(((p, k) for k, (_, _, ps) in AREAS.items() for p in ps), key=lambda x: -len(x[0]))

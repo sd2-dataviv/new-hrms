@@ -6,6 +6,7 @@
          months), paternity and bereavement as company policy
   UAE    maternity 60 days (45 full + 15 half), paternity 5, bereavement 5 (spouse) / 3 (family)
   Saudi  maternity 12 weeks, paternity 3, bereavement 5, marriage 5, Hajj 10-15 days once (after 2 years)
+  Jamaica  maternity 12 weeks (8 paid) after 52 weeks' service (§79)
 """
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.leave import LeaveType
 from app.services import leave_types
 
-COUNTRIES = {"IN": "India", "AE": "United Arab Emirates", "SA": "Saudi Arabia"}
+COUNTRIES = {"IN": "India", "AE": "United Arab Emirates", "SA": "Saudi Arabia", "JM": "Jamaica"}
 
 MATERNITY = {"en": "Maternity Leave", "hi": "मातृत्व अवकाश", "ar": "إجازة أمومة", "mr": "प्रसूती रजा",
              "ta": "மகப்பேறு விடுப்பு", "te": "ప్రసూతి సెలవు", "kn": "ಹೆರಿಗೆ ರಜೆ", "bn": "মাতৃত্বকালীন ছুটি",
@@ -84,6 +85,11 @@ PRESETS = [
        "Saudi Labour Law: 10 to 15 days with the Eid al-Adha holiday, once in service, after 2 years with the "
        "employer.", day_basis="calendar", min_service_days=730, times_per_service=1, needs_hr=True,
        muster_code="HJ"),
+    _p("maternity_jm", "JM", MATERNITY, 84,
+       "Maternity Leave Act 1979: 12 weeks, the first 8 at full pay, after 52 weeks' continuous service; up to 14 "
+       "more unpaid weeks on a doctor's certificate.",
+       day_basis="calendar", pay="unpaid", pay_tiers=[{"days": 56, "share": 1}], gender="female", event="delivery",
+       min_service_days=364, needs_hr=True, muster_code="ML"),
 ]
 BY_KEY = {p["key"]: p for p in PRESETS}
 

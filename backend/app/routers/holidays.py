@@ -4,6 +4,7 @@ Company holiday calendar.
   GET    /holidays?year=YYYY   holidays in a year (any signed-in user)
   POST   /holidays             add one (HR Head)
   POST   /holidays/copy        copy a year's holidays to another year, same day and month (HR Head)
+  POST   /holidays/load-country  a year's public holidays of the site's country (Jamaica, §79) (HR Head)
   DELETE /holidays/{id}        remove one (HR Head); waiting leave over it is counted again
 
 A holiday applies to one office (location_id) or to every office (null).
@@ -92,6 +93,11 @@ class CopyIn(BaseModel):
     from_year: int = Field(ge=2000, le=2100)
     to_year: int = Field(ge=2000, le=2100)
     location_id: int | None = None   # None = every holiday HR may change
+
+
+class LoadCountryIn(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    location_id: int
 
 
 def _serialise(h: Holiday) -> dict:
@@ -199,6 +205,47 @@ def copy_year(payload: CopyIn, request: Request, db: Session = Depends(get_db),
     leave = leave_recount.recount(db, date(payload.to_year, 1, 1), date(payload.to_year, 12, 31),
                                   payload.location_id, current_user.id) if made else None
     return {"copied": len(made), "skipped": skipped, "to_set": to_set, "leave": leave}
+
+
+@router.post("/load-country", status_code=status.HTTP_201_CREATED)
+def load_country(payload: LoadCountryIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    """§79: the site's country's public holidays for a year, once (a day that is already a holiday is skipped)."""
+    from app.services import india_compliance, jamaica_payroll
+    loc = db.query(Location).filter(Location.id == payload.location_id).first()
+    if not loc or not loc.is_active:
+        raise HTTPException(status_code=400, detail="Location not found or inactive")
+    ent = org_scope.entity_of_location(db, loc)
+    if not jamaica_payroll.is_jamaica(ent):
+        raise HTTPException(409, "Public holidays can be loaded for a Jamaican company's sites only")
+    _ensure_may_change(db, loc.id)
+    rules = india_compliance.rules_of(ent)
+    have = db.query(Holiday).filter(Holiday.date >= date(payload.year, 1, 1), Holiday.date <= date(payload.year, 12, 31),
+                                    or_(Holiday.location_id.is_(None), Holiday.location_id == loc.id)).all()
+    taken = {h.date for h in have}
+    made, skipped = [], []
+    for day, name in jamaica_payroll.holidays(payload.year, bool(rules.get("holiday_sunday_to_monday", True))):
+        if day in taken:
+            skipped.append({"date": day.isoformat(), "name": name})
+            continue
+        try:
+            _ensure_month_open(db, day, loc)
+        except HTTPException:
+            skipped.append({"date": day.isoformat(), "name": name, "why": "Month signed off"})
+            continue
+        h = Holiday(date=day, name=name, location_id=loc.id)
+        db.add(h)
+        made.append(h)
+    db.commit()
+    log_action(db, "holidays_loaded", current_user.id,
+               {"year": payload.year, "location_id": loc.id, "country": ent.country, "added": len(made),
+                "skipped": len(skipped)}, request=request, resource_type="holiday", resource_id=None)
+    from app.services import leave_recount
+    leave = leave_recount.recount(db, date(payload.year, 1, 1), date(payload.year, 12, 31), loc.id,
+                                  current_user.id) if made else None
+    return {"added": len(made), "skipped": len(skipped),
+            "holidays": [{"date": h.date.isoformat(), "name": h.name} for h in sorted(made, key=lambda x: x.date)],
+            "skipped_days": skipped, "leave": leave}
 
 
 @router.delete("/{holiday_id}")

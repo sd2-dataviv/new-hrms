@@ -532,12 +532,16 @@ class StatutoryIn(BaseModel):
     wps_person_id: Optional[str] = None       # UAE: MOHRE no.; KSA: Iqama; Qatar: QID; Kuwait: Civil ID; Oman: civil / resident no.; Bahrain: CPR
     iban: Optional[str] = None
     bank_routing_code: Optional[str] = None   # UAE WPS: the bank's routing code; Qatar / Oman WPS: the bank code
+    trn: Optional[str] = None                 # §79 Jamaica: Taxpayer Registration Number
+    nis_number: Optional[str] = None          # §79 Jamaica: National Insurance number
 
     @field_validator("uan", "esic_ip", "pan", "bank_account", "bank_ifsc", "pf_number",
-                     "wps_person_id", "iban", "bank_routing_code")
+                     "wps_person_id", "iban", "bank_routing_code", "trn", "nis_number")
     @classmethod
     def strip(cls, v, info):
         v = (v or "").strip().replace(" ", "").upper() or None
+        if v and info.field_name in ("trn", "nis_number"):    # §79: written 123-456-789 too
+            v = v.replace("-", "")
         rx, msg = _FORMATS.get(info.field_name, (None, None))
         if v and rx is not None and not rx.match(v):
             raise ValueError(msg)                  # one error per field: an import lists them all at once
@@ -556,7 +560,9 @@ _FORMATS = {"uan": (UAN_RE, "UAN: 12 digits"), "esic_ip": (IP_RE, "ESIC IP numbe
             "iban": (IBAN_RE, "IBAN: e.g. AE07 0331 2345 6789 0123 456"),
             "bank_routing_code": (ROUTING_RE, "Bank routing / bank code: 3 to 9 letters or digits "
                                               "(UAE: the 9-digit routing code)"),
-            "wps_person_id": (WPS_ID_RE, "Labour card / Iqama number: 5 to 20 letters or digits")}
+            "wps_person_id": (WPS_ID_RE, "Labour card / Iqama number: 5 to 20 letters or digits"),
+            "trn": (re.compile(r"^\d{9}$"), "TRN: 9 digits, e.g. 123-456-789"),
+            "nis_number": (re.compile(r"^[A-Z0-9]{6,12}$"), "NIS number: 6 to 12 letters or digits, e.g. A123456")}
 
 
 def _mask(v: str | None, keep: int = 4) -> str | None:
@@ -569,12 +575,13 @@ def _stat_view(s: EmployeeStatutory | None, employee_id: int, full: bool) -> dic
     if s is None:
         return {"employee_id": employee_id, "uan": None, "pf_number": None, "esic_ip": None, "pan": None,
                 "bank_name": None, "bank_account": None, "bank_ifsc": None, "payment_mode": "bank",
-                "wps_person_id": None, "iban": None, "bank_routing_code": None}
+                "wps_person_id": None, "iban": None, "bank_routing_code": None, "trn": None, "nis_number": None}
     return {"employee_id": employee_id, "uan": s.uan, "pf_number": s.pf_number, "esic_ip": s.esic_ip,
             "pan": s.pan if full else _mask(s.pan), "bank_name": s.bank_name,
             "bank_account": s.bank_account if full else _mask(s.bank_account), "bank_ifsc": s.bank_ifsc,
             "payment_mode": s.payment_mode, "wps_person_id": s.wps_person_id,
-            "iban": s.iban if full else _mask(s.iban), "bank_routing_code": s.bank_routing_code}
+            "iban": s.iban if full else _mask(s.iban), "bank_routing_code": s.bank_routing_code,
+            "trn": s.trn if full else _mask(s.trn), "nis_number": s.nis_number if full else _mask(s.nis_number)}
 
 
 def _hr_stat_view(db: Session, viewer: Employee, s: EmployeeStatutory | None, employee_id: int) -> dict:
@@ -645,6 +652,11 @@ def put_statutory(employee_id: int, payload: StatutoryIn, request: Request, db: 
                  .filter(EmployeeStatutory.uan == changes["uan"], EmployeeStatutory.employee_id != employee_id).first())
         if clash:
             raise HTTPException(409, "Another employee already has this UAN")
+    if changes.get("trn"):                                  # §79: one person per TRN
+        clash = (db.query(EmployeeStatutory).execution_options(skip_scope=True)
+                 .filter(EmployeeStatutory.trn == changes["trn"], EmployeeStatutory.employee_id != employee_id).first())
+        if clash:
+            raise HTTPException(409, "Another employee already has this TRN")
     db.commit()
     db.refresh(s)
     detail = {"employee_id": employee_id, "fields": sorted(changes)}
@@ -1221,7 +1233,7 @@ class SettlementIn(BaseModel):
     reason: Literal["resignation", "termination", "retirement", "death", "end_of_contract", "other",
                     "redundancy"] = "resignation"
     notice_shortfall_days: float = Field(0, ge=0, le=180)
-    notice_pay_days: int = Field(0, ge=0, le=365)                 # 69: paid in lieu of notice
+    notice_pay_days: Optional[int] = Field(None, ge=0, le=365)    # 69: paid in lieu of notice; §79: none = the law's
     redundancy_amount: Optional[float] = Field(None, ge=0, le=100_000_000, allow_inf_nan=False)   # 69: HR's figure
     redundancy_reason: Optional[str] = Field(None, max_length=300)
     extra_items: list[ExtraItem] = []
@@ -1239,8 +1251,10 @@ def _day_rate(emp: Employee) -> float:
 
 
 def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict], list[str], str]:
+    from app.services import jamaica_payroll
     ent = org_scope.entity_of(db, emp)
     rules = india_compliance.rules_of(ent)
+    jm = jamaica_payroll.is_jamaica(ent)                    # §79: the ETRP Act's notice and redundancy pay
     currency = ent.currency if ent else "INR"
     lwd = p.last_working_day
     joined = india_compliance.to_date(emp.join_date)
@@ -1263,7 +1277,8 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
             fields, w = payroll_service.calculate(db, emp, lwd.month, lwd.year)
             amount = round(float(fields["net_salary"]) + float(fields.get("loan_recovery") or 0), 2)
             items.append({"code": "salary", "label": f"Salary for {lwd:%B %Y} (to {lwd:%d %b})", "amount": amount,
-                          "detail": f"{fields['paid_days']:g} paid day(s), after PF / ESI / tax"
+                          "detail": f"{fields['paid_days']:g} paid day(s), after "
+                                    + ("NIS / NHT / PAYE" if jm else "PF / ESI / tax")
                                     + (" (so far)" if ahead else ""), **({"pending": True} if ahead else {})})
             warnings.extend(x for x in w if "not over" not in x)
         except ValueError:
@@ -1307,18 +1322,34 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
         ticket, tdetail = gulf_payroll.air_ticket_accrued(db, emp.id, lwd)
         if ticket:
             items.append({"code": "air_ticket", "label": "Air ticket (accrued)", "amount": ticket, "detail": tdetail})
-    else:
+    elif not jm:                                            # §79: Jamaica has no gratuity or end-of-service
         warnings.append(f"{ent.name} is in {ent.country}: that country's end-of-service rules are not built "
                         "yet. Add it as an extra item for now.")
 
-    if p.notice_shortfall_days:
+    from app.services import exits as exit_svc
+    weekly, how = exit_svc.jm_weekly(emp, rules) if jm else (0.0, "")
+    if p.notice_shortfall_days and jm:                      # §79: a week's wage over its 7 days
+        items.append({"code": "notice", "label": "Notice period not served",
+                      "amount": -round(weekly * p.notice_shortfall_days / 7, 2),
+                      "detail": f"{p.notice_shortfall_days:g} day(s) × {weekly:,.2f} a week / 7 ({how})"})
+    elif p.notice_shortfall_days:
         per_day = _day_rate(emp)
         items.append({"code": "notice", "label": "Notice period not served", "amount": -round(per_day * p.notice_shortfall_days, 2),
                       "detail": f"{p.notice_shortfall_days:g} day(s) × {per_day:,.2f}"})
-    if p.notice_pay_days:                                   # 69: the company ends it without the notice
+    law_days, law_weeks, years = exit_svc.law_notice(db, emp, lwd, p.reason) if jm else (0, 0.0, 0.0)
+    notice_days = law_days if p.notice_pay_days is None else p.notice_pay_days
+    if notice_days and jm:                                  # §79: the ETRP Act's notice by service, in weeks
+        detail = (f"{law_weeks:g} weeks' notice for {years:.1f} years' service (ETRP Act)" if p.notice_pay_days is None
+                  else f"{notice_days} day(s) = {notice_days / 7:.4g} week(s)") + f" × {weekly:,.2f} a week ({how})"
+        items.append({"code": "notice_pay", "label": "Notice pay in lieu", "amount": round(weekly * notice_days / 7, 2),
+                      "detail": detail})
+    elif notice_days:                                       # 69: the company ends it without the notice
         per_day = _day_rate(emp)
-        items.append({"code": "notice_pay", "label": "Notice pay in lieu", "amount": round(per_day * p.notice_pay_days, 2),
-                      "detail": f"{p.notice_pay_days} day(s) × {per_day:,.2f}"})
+        items.append({"code": "notice_pay", "label": "Notice pay in lieu", "amount": round(per_day * notice_days, 2),
+                      "detail": f"{notice_days} day(s) × {per_day:,.2f}"})
+    if 0 < (p.notice_pay_days or 0) < law_days:
+        warnings.append(f"The ETRP Act's notice for {years:.1f} years' service is {law_weeks:g} weeks "
+                        f"({law_days} days): notice pay in lieu covers {p.notice_pay_days} days.")
     if p.reason == "redundancy":                            # 69: India's retrenchment compensation; HR may change it
         worked, wdetail = (0.0, "No separate redundancy pay here: the end-of-service benefit covers it")
         if india_compliance.is_indian(ent):
@@ -1326,11 +1357,14 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
             basic = salary_structure.wages_monthly(db, emp, lwd) if (emp.pay_basis or "monthly") == "monthly" \
                 else float(emp.pay_rate or 0) * 26
             worked, wdetail = india_compliance.retrenchment(basic, india_compliance.to_date(emp.join_date), lwd)
+        elif jm:                                            # §79: the ETRP Act's schedule after 104 weeks' service
+            worked, wdetail = jamaica_payroll.redundancy(rules, weekly, joined, lwd)
+            wdetail = f"ETRP Act: {wdetail} (a week's wage: {how})"
         if p.redundancy_amount is not None:
             why = " ".join((p.redundancy_reason or "").split())[:200]
             items.append({"code": "redundancy", "label": "Redundancy pay", "amount": round(p.redundancy_amount, 2),
                           "detail": f"Changed by HR: {why} (worked out {worked:,.2f})", "changed": True})
-        elif worked or india_compliance.is_indian(ent):
+        elif worked or jm or india_compliance.is_indian(ent):
             items.append({"code": "redundancy", "label": "Redundancy pay", "amount": worked, "detail": wdetail})
         else:
             warnings.append(wdetail + ". Add redundancy pay with its reason if the contract gives one.")

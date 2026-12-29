@@ -1,0 +1,37 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}CONFIRMATION OF NATIONAL INSURANCE CONTRIBUTIONS{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }}{% endblock %}
+
+{% block content %}
+  {% set n = nis or {} %}
+  <p>To<br>The National Insurance Scheme<br>Ministry of Labour and Social Security<br>Kingston</p>
+
+  <p>This is to confirm that <b>{{ employee.name }}</b>{% if nis_number %}, NIS number <b>{{ nis_number }}</b>{% endif %},
+     was employed by {{ company.name }}{% if employer_nis %} (NIS employer number {{ employer_nis }}){% endif %} as
+     {{ employee.designation }} from {{ employee.join_date }} to {{ last_working_day }}, when they retired.</p>
+
+  <p>The National Insurance contributions deducted from their pay and the employer's contributions paid by the company,
+     as recorded on their payslips, are ({{ currency_label }}):</p>
+
+  {% if n.rows %}
+  <table class="data">
+    <tr><th>Year</th><th class="num">Months</th><th class="num">Employee</th><th class="num">Employer</th><th class="num">Total</th></tr>
+    {% for r in n.rows %}
+    <tr><td>{{ r.year }}</td><td class="num">{{ r.months }}</td><td class="num">{{ r.employee }}</td>
+        <td class="num">{{ r.employer }}</td><td class="num">{{ r.total }}</td></tr>
+    {% endfor %}
+    <tr class="total"><td>Total</td><td></td><td class="num">{{ n.employee }}</td><td class="num">{{ n.employer }}</td>
+        <td class="num">{{ n.total }}</td></tr>
+  </table>
+  {% else %}
+  <p>No NIS contribution is recorded on their payslips in this system.</p>
+  {% endif %}
+
+  {% if n.before %}
+  <div class="note">Contributions before {{ n.before }} were paid before the company's payroll was kept in this system
+    and are not listed here; the company's NIS returns for those years show them.</div>
+  {% endif %}
+
+  <p>This letter is given to support their claim for the NIS retirement pension.</p>
+{% endblock %}

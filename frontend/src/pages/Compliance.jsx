@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -22,6 +22,8 @@ import EmployeePick from '../components/EmployeePick'
 import Tabs from '../components/Tabs'
 import { plural } from '../services/plural'
 import { RouteSteps, useFlows } from '../components/approvalSteps'
+
+const JamaicaReturns = lazy(() => import('../components/JamaicaReturns'))   // §79: only for a Jamaican company
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
@@ -330,8 +332,32 @@ function Overtime({ isHR }) {
 }
 
 /* ─────────────────────────────────────── Monthly files and registers */
+/* Monthly files: India's statutory files, and for a Jamaican company its TAJ returns (§79) on the same month */
 function Files() {
+  const { can } = useAuth()
+  const [params, setParams] = useSearchParams()
   const [ym, setYm] = useState(lastMonth)
+  const jmQ = useQuery({ queryKey: ['jamaica-entities'], queryFn: () => api.get('/api/jamaica/entities').then((r) => r.data),
+    enabled: can('payroll.compute'), staleTime: 300_000, retry: false })
+  const entQ = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data), enabled: !!jmQ.data?.length })
+  const jmEnts = Array.isArray(jmQ.data) ? jmQ.data : []
+  const india = (entQ.data || []).some((e) => e.country === 'IN')
+  const asked = params.get('view')
+  const view = jmEnts.length && (asked === 'jamaica' || (!asked && entQ.isSuccess && !india)) ? 'jamaica' : 'india'
+  return (
+    <div className="space-y-4">
+      {jmEnts.length > 0 && (
+        <Tabs label="Monthly files" fit dense value={view} onChange={(v) => setParams({ tab: 'files', view: v })}
+          tabs={[{ id: 'india', label: 'India Files', testid: 'files-view-india' }, { id: 'jamaica', label: 'Jamaica Returns', testid: 'jm-returns-tab' }]} />
+      )}
+      {view === 'jamaica'
+        ? <Suspense fallback={<LoadingSpinner />}><JamaicaReturns entities={jmEnts} ym={ym} setYm={setYm} MonthPicker={MonthPicker} save={saveBlob} /></Suspense>
+        : <IndiaFiles ym={ym} setYm={setYm} />}
+    </div>
+  )
+}
+
+function IndiaFiles({ ym, setYm }) {
   const [picked, setPicked] = useState(null)
   const [asking, setAsking] = useState(null)        // the file whose missing people are shown
   const base = `year=${ym.year}&month=${ym.month}`
@@ -806,7 +832,7 @@ function Bonus() {
 /* ─────────────────────────────────────── Full & final settlement */
 function Settlement() {
   const qc = useQueryClient()
-  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', notice_pay_days: '0',
+  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', notice_pay_days: '',
     redundancy_amount: '', redundancy_reason: '', extras: [] })
   const [preview, setPreview] = useState(null)
   const [errs, setErrs] = useState({})
@@ -815,7 +841,7 @@ function Settlement() {
   // 69: HR's own redundancy figure (with its reason) only for a redundancy
   const ownFigure = form.reason === 'redundancy' && form.redundancy_amount !== ''
   const body = () => ({ employee_id: Number(form.employee_id), last_working_day: form.last_working_day, reason: form.reason,
-    notice_shortfall_days: Number(form.notice_shortfall_days || 0), notice_pay_days: Number(form.notice_pay_days || 0),
+    notice_shortfall_days: Number(form.notice_shortfall_days || 0), notice_pay_days: form.notice_pay_days === '' ? null : Number(form.notice_pay_days),   // §79: blank = the law's notice (Jamaica)
     ...(ownFigure ? { redundancy_amount: Number(form.redundancy_amount), redundancy_reason: form.redundancy_reason.trim() } : {}),
     extra_items: form.extras.filter((x) => x.label && x.amount !== '').map((x) => ({ label: x.label, amount: Number(x.amount) })) })
   const FNF_FIELDS = ['employee_id', 'last_working_day', 'reason', 'notice_shortfall_days', 'notice_pay_days', 'redundancy_amount', 'redundancy_reason', 'notes']
@@ -862,7 +888,7 @@ function Settlement() {
           <div>
             <label className="label" htmlFor="fnf-notice-pay">Notice Pay in Lieu (Days)</label>
             <input id="fnf-notice-pay" type="number" inputMode="numeric" min="0" max="365" step="1" className="input" value={form.notice_pay_days} onChange={setF('notice_pay_days')}
-              data-testid="fnf-notice-pay" {...invalidProps('fnf-notice-pay', errs.notice_pay_days)} />
+              placeholder="0 (Jamaica: blank = the law's notice)" data-testid="fnf-notice-pay" {...invalidProps('fnf-notice-pay', errs.notice_pay_days)} />
             <FieldMsg id="fnf-notice-pay" text={errs.notice_pay_days} />
           </div>
         </div>
@@ -973,7 +999,7 @@ export default function Compliance() {
     <div className="space-y-5">
       <div>
         <h1 className="page-title flex items-center gap-2"><Scale size={22} className="text-brand-600" /> Compliance</h1>
-        <p className="text-sm text-slate-500 mt-0.5">India factory compliance and Gulf payroll files: overtime rules, statutory files and registers, wages, deductions and exits. Every rate is data, to confirm with your compliance advisor.</p>
+        <p className="text-sm text-slate-500 mt-0.5">India factory compliance, Gulf payroll files and Jamaica's TAJ returns: overtime rules, statutory files and registers, wages, deductions and exits. Every rate is data, to confirm with your compliance advisor.</p>
       </div>
       <Tabs label="Compliance" value={tab} onChange={(key) => setParams({ tab: key })}
         tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />

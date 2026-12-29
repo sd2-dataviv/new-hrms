@@ -131,7 +131,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const people = usePeople(true)
-  const [f, setF] = useState({ employee_id: '', kind: '', last_day: '', reason: '', note: '', confidential: false, notice_pay_days: '0' })
+  const [f, setF] = useState({ employee_id: '', kind: '', last_day: '', reason: '', note: '', confidential: false, notice_pay_days: '' })
   const [kin, setKin] = useState(() => toKin(null))
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -175,7 +175,8 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
       employee_id: Number(f.employee_id), kind: f.kind, last_day: f.last_day,
       reason: f.reason.trim() || null, note: f.kind === 'death' ? null : f.note.trim() || null,
       confidential: secret && f.confidential,
-      notice_pay_days: noticePay ? Number(f.notice_pay_days || 0) : 0,
+      // §79: empty: the server's default (a Jamaican redundancy: the law's notice; otherwise none)
+      notice_pay_days: !noticePay ? 0 : String(f.notice_pay_days).trim() === '' ? null : Number(f.notice_pay_days),
       next_of_kin: askKin && kinFilled(kin) ? kinBody(kin) : null,
     })
   }
@@ -237,7 +238,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
             <input id="ex-notice-pay" type="number" inputMode="numeric" min={0} max={365} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
               value={f.notice_pay_days} onChange={set('notice_pay_days')} disabled={start.isPending} data-testid="exit-notice-pay"
               aria-describedby={`ex-notice-pay-help${errors.notice_pay_days ? ' ex-notice-pay-error' : ''}`} aria-invalid={errors.notice_pay_days ? true : undefined} />
-            <p id="ex-notice-pay-help" className="text-xs text-slate-400 mt-1">Days of pay instead of the notice; added to the full & final.</p>
+            <p id="ex-notice-pay-help" className="text-xs text-slate-400 mt-1">Days of pay instead of the notice; added to the full & final. Empty: none, except a Jamaican redundancy, which gets the notice the law sets for their service.</p>
             <FieldError id="ex-notice-pay-error" text={errors.notice_pay_days} />
           </div>
         )}
@@ -291,7 +292,9 @@ const ageProblem = (v, required) => {
 const WELFARE_MAX = 10_000_000
 const welfareProblem = (v) => (checkField(v, { number: true, minNum: 0, maxNum: WELFARE_MAX }) ? '0 (none) to 10,000,000' : '')
 const SETTINGS_SHOWN = (k) => ['alumni_days', 'abandon_days', 'retirement_age'].includes(k)
-  || ['notice_days.', 'retirement_ages.', 'cover_months.', 'welfare_amounts.'].some((p) => k.startsWith(p))
+  || ['notice_days.', 'retirement_ages.', 'retirement_ages_by_gender.', 'cover_months.', 'welfare_amounts.'].some((p) => k.startsWith(p))
+// §79: a company's retirement age may differ for men and women (services/exits.py GENDERS)
+const GENDER_AGES = [['male', 'Men'], ['female', 'Women']]
 
 function ExitSettings({ onClose, kinds, labels }) {
   const qc = useQueryClient()
@@ -302,6 +305,7 @@ function ExitSettings({ onClose, kinds, labels }) {
   const [abandon, setAbandon] = useState('')
   const [retire, setRetire] = useState('')
   const [ages, setAges] = useState({})
+  const [genderAges, setGenderAges] = useState({})
   const [cover, setCover] = useState({})
   const [welfare, setWelfare] = useState({})
   const [errors, setErrors] = useState({})
@@ -315,6 +319,8 @@ function ExitSettings({ onClose, kinds, labels }) {
     setAbandon(String(q.data.abandon_days ?? ''))
     setRetire(String(q.data.retirement_age ?? ''))
     setAges(Object.fromEntries(Object.entries(q.data.retirement_ages || {}).map(([k, v]) => [k, String(v)])))
+    setGenderAges(Object.fromEntries(Object.entries(q.data.retirement_ages_by_gender || {})
+      .map(([k, v]) => [k, Object.fromEntries(Object.entries(v || {}).map(([g, n]) => [g, String(n)]))])))
     setCover({})
     setWelfare(Object.fromEntries(Object.entries(q.data.welfare_amounts || {}).map(([k, v]) => [k, String(v)])))
   }, [q.data])
@@ -349,6 +355,9 @@ function ExitSettings({ onClose, kinds, labels }) {
     const age = ageProblem(retire, true)
     if (age) errs.retirement_age = age
     if (perCompany) for (const c of companies) { const m = ageProblem(ages[c.id], false); if (m) errs[`retirement_ages.${c.id}`] = m }
+    for (const c of companies) {
+      for (const [g] of GENDER_AGES) { const m = ageProblem(genderAges[c.id]?.[g], false); if (m) errs[`retirement_ages_by_gender.${c.id}.${g}`] = m }
+    }
     for (const c of companies) { const m = welfareProblem(welfare[c.id]); if (m) errs[`welfare_amounts.${c.id}`] = m }
     setErrors(errs)
     setError('')
@@ -360,6 +369,10 @@ function ExitSettings({ onClose, kinds, labels }) {
       cover_months: Object.fromEntries(kinds.map((k) => [k, Number(coverOf(k))])),
       // only when the companies loaded: never wipe what is saved
       ...(perCompany ? { retirement_ages: Object.fromEntries(companies.map((c) => [String(c.id), blank(ages[c.id]) ? null : Number(ages[c.id])])) } : {}),
+      ...(companies.length ? {
+        retirement_ages_by_gender: Object.fromEntries(companies.map((c) => [String(c.id),
+          Object.fromEntries(GENDER_AGES.map(([g]) => [g, blank(genderAges[c.id]?.[g]) ? null : Number(genderAges[c.id][g])]))])),
+      } : {}),
       ...(companies.length ? { welfare_amounts: Object.fromEntries(companies.map((c) => [String(c.id), blank(welfare[c.id]) ? null : Number(welfare[c.id])])) } : {}),
     })
   }
@@ -379,7 +392,7 @@ function ExitSettings({ onClose, kinds, labels }) {
         <form className="space-y-4" onSubmit={submit} noValidate>
           <fieldset>
             <legend className="text-xs font-medium text-slate-600 mb-2">Notice period (days)</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
               {NOTICE_COUNTRIES.map(([cc, name]) => {
                 const k = `notice_days.${cc}`
                 return (
@@ -442,6 +455,36 @@ function ExitSettings({ onClose, kinds, labels }) {
                       </div>
                     )
                   })}
+                </div>
+              </fieldset>
+            )}
+            {companies.length > 0 && (
+              <fieldset className="rounded-lg border border-slate-200 p-3" data-testid="ex-retirement-ages-gender">
+                <legend className="px-1 text-xs font-medium text-slate-600">Retirement Age by Gender</legend>
+                <p className="text-xs text-slate-500 mb-2">The age for men and for women at a company (for example 65 and 60). Empty: the company's age. 0: no retirement age.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {companies.map((c) => (
+                    <fieldset key={c.id} className="min-w-0">
+                      <legend className="label [overflow-wrap:anywhere]">{c.name}{c.country ? ` (${c.country})` : ''}</legend>
+                      <div className="grid grid-cols-2 gap-2">
+                        {GENDER_AGES.map(([g, name]) => {
+                          const k = `retirement_ages_by_gender.${c.id}.${g}`
+                          const id = `ex-retirement-age-${c.id}-${g}`
+                          const companyAge = String(ages[c.id] ?? '').trim() || retire
+                          return (
+                            <div key={g} className="min-w-0">
+                              <label htmlFor={id} className="text-xs text-slate-600">{name}</label>
+                              <input id={id} type="number" inputMode="numeric" min={0} max={80} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
+                                placeholder={companyAge || ''} value={genderAges[c.id]?.[g] ?? ''} disabled={save.isPending} data-testid={id}
+                                onChange={(e) => { const v = e.target.value; setGenderAges((a) => ({ ...a, [c.id]: { ...a[c.id], [g]: v } })); clear(k) }}
+                                {...errProps(id, errors[k])} />
+                              <FieldError id={`${id}-error`} text={errors[k]} />
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </fieldset>
+                  ))}
                 </div>
               </fieldset>
             )}
@@ -1824,15 +1867,22 @@ const MORE_LETTERS = [
     done: 'Notice to the labour office saved as a draft' },
   { kind: 'retirement', label: 'Retirement Benefits Statement', kinds: ['retirement'], pay: true, fnf: true, done: 'Retirement benefits statement made and published' },
   { kind: 'leaving_tax', label: 'Leaving Tax Statement', pay: true, india: true, done: 'Leaving tax statement made and published' },
+  // §79 Jamaica: the P45 in place of the leaving tax statement; the NIS letter for a retiree's pension claim
+  { kind: 'p45', label: 'P45', pay: true, jamaica: true, done: 'P45 made and published',
+    note: "From their final payslips this year. Two copies for them; you file it on TAJ e-Services." },
+  { kind: 'nis_contributions', label: 'NIS Contribution Letter', kinds: ['retirement'], pay: true, jamaica: true,
+    done: 'NIS contribution letter made and published' },
 ]
 
 // The ones this exit can have; hidden: waits for Release (the card says so); blocked: why else it waits
 function moreLetters(x, payHR) {
   const india = x.india ?? x.clearance?.currency === 'INR'   // exits.view tells HR; the currency for an older server
-  return MORE_LETTERS.filter((m) => (!m.kinds || m.kinds.includes(x.kind)) && (!m.india || india)).map((m) => ({
+  const jamaica = x.jamaica ?? x.clearance?.currency === 'JMD'
+  return MORE_LETTERS.filter((m) => (!m.kinds || m.kinds.includes(x.kind)) && (!m.india || india) && (!m.jamaica || jamaica)).map((m) => ({
     ...m,
     hidden: !!x.hidden && !m.whileHidden,
-    blocked: m.pay && !payHR ? 'Made by HR with pay access.'
+    // §79: a Jamaican labour notice shows the redundancy pay working
+    blocked: (m.pay || (m.kind === 'labour_notice' && jamaica)) && !payHR ? 'Made by HR with pay access.'
       : m.fnf && !x.settlement_id ? 'Make the F&F first: the statement lists its amounts.' : '',
     note: m.note || (m.kind === 'leaving_tax' && x.settlement_summary?.status !== 'approved'
       ? 'Best made once the F&F is approved: it then lists the F&F amounts.' : ''),

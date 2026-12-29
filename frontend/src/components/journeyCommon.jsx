@@ -31,7 +31,7 @@ export const CHOICES = {
   employment_type: [['full_time', 'Full time'], ['part_time', 'Part time'], ['contract', 'Contract'], ['intern', 'Intern']],
   pay_basis: [['monthly', 'Monthly'], ['daily', 'Daily'], ['hourly', 'Hourly'], ['piece', 'Piece rate'],
     ['stipend', 'Stipend (interns)'], ['unpaid', 'Unpaid (interns)']],
-  country: [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain']],
+  country: [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain'], ['JM', 'Jamaica']],
 }
 export const choiceLabel = (key, v) => (CHOICES[key] || []).find(([k]) => k === v)?.[1] || String(v).replace(/_/g, ' ')
 export const letterLabel = (k) => String(k || '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())

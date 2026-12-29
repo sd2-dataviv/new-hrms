@@ -713,8 +713,40 @@ def release_hold(db: Session, user: Employee, h: LegalHold) -> LegalHold:
 SEVERITIES = ("low", "medium", "high")
 
 
-def breach_view(b: DataBreach) -> dict:
+REGULATORS = {"IN": "Data Protection Board of India", "JM": "Information Commissioner (Jamaica)"}
+REPORT_HOURS = 72.0                                        # DPDP Rules 2025 (India) and Jamaica's DPA 2020
+
+
+def breach_regulator(db: Session | None, b: DataBreach) -> tuple[str, float]:
+    """§79: who the breach is reported to and within how many hours: the countries of the people affected (or of
+    the active companies when no one is named); each country's regulator, the shortest time."""
+    if db is None:
+        return REGULATORS["IN"], REPORT_HOURS
+    from app.models.org import LegalEntity
+    from app.services import india_compliance, org_scope
+    ents = []
+    if b.people_ids:
+        for e in db.query(Employee).execution_options(skip_scope=True).filter(Employee.id.in_(b.people_ids)).all():
+            ent = org_scope.entity_of(db, e)
+            if ent is not None and ent not in ents:
+                ents.append(ent)
+    if not ents:
+        ents = db.query(LegalEntity).execution_options(skip_scope=True).filter(LegalEntity.is_active == True).all()  # noqa: E712
+    names, hours = [], []
+    for ent in ents:
+        name = REGULATORS.get(ent.country, "The country's data protection regulator")
+        if name not in names:
+            names.append(name)
+        hours.append(float(india_compliance.rules_of(ent).get("data_breach_hours") or REPORT_HOURS))
+    return (" / ".join(names) or REGULATORS["IN"]), (min(hours) if hours else REPORT_HOURS)
+
+
+def breach_view(b: DataBreach, db: Session | None = None) -> dict:
+    regulator, hours = breach_regulator(db, b)
+    due = b.found_at + timedelta(hours=hours) if b.found_at else None
     return {"id": b.id, "found_at": _iso(b.found_at), "title": b.title, "description": b.description,
+            "regulator": regulator, "report_due_at": _iso(due),
+            "report_overdue": bool(due and b.reported_to_board_at is None and datetime.utcnow() > due),
             "data_affected": b.data_affected or [], "people_count": b.people_count, "people_ids": b.people_ids or [],
             "severity": b.severity, "kind": b.kind or "privacy", "reported_to_board_at": _iso(b.reported_to_board_at),
             "people_told_at": _iso(b.people_told_at), "actions": b.actions, "status": b.status,

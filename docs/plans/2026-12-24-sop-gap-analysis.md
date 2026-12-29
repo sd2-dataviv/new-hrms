@@ -2,8 +2,9 @@
 
 - **Date:** 2026-12-24
 - **Status:** Phases 1-10 built and merged into `main` (2026-12-26): see "Status after phases 1–10". Phase 11
-  (§77, the smaller items) built on `feat/sop-leftovers-p11`: see "Closed by phase 11". The area sections keep
-  the 2026-12-24 analysis as written.
+  (§77, the smaller items) built on `feat/sop-leftovers-p11`: see "Closed by phase 11". Phase 12 (§78): see
+  "Status after phase 12". Re-checked on 2026-12-29 with Jamaica now in scope: see "Re-check of the four files and
+  Jamaica". The area sections keep the 2026-12-24 analysis as written.
 - **Related:** `docs/ENTERPRISE_HRMS_ROADMAP.md` §66 (this report's pointer), §29 and §65 (hiring),
   requirement files in `docs/requirements/` (listed at the end)
 
@@ -29,6 +30,8 @@ owner's OK one phase at a time.
 
 - **Jamaica items are process reference only.** TRN, NIS, P45, Sagicor, the Ministry of Labour and the 65/60
   retirement ages are mapped to the India/Gulf equivalents (table near the end) and are not counted as gaps.
+  *Changed 2026-12-29: the owner asked to include the Jamaica points; see "Re-check of the four files and
+  Jamaica" and `docs/requirements/jamaica-country-pack.md`.*
 - **Audience: the internal team.** File paths and reuse notes are kept; nothing here is client-facing.
 - **The SOPs are from 2022 and marked "Under Review".** Where they contradict themselves (the termination and
   job-abandonment pages reuse retirement text), this report follows the intent and lists the point as an open
@@ -375,6 +378,9 @@ Requirement file: `docs/requirements/platform-hardening.md`.
 
 ## 13. Jamaica items mapped (reference only, not gaps)
 
+*Superseded on 2026-12-29: Jamaica is in scope now. The table stays as the 2026-12-24 mapping; the Jamaican
+requirements are in `docs/requirements/jamaica-country-pack.md`.*
+
 | SOP item (Jamaica) | new-hrms equivalent |
 |---|---|
 | TRN (tax number) | PAN (India), Emirates ID / Iqama number (Gulf), vault `national_id` |
@@ -483,3 +489,62 @@ need no client answer:
 Still open, waiting for the client or a vendor: the CCTV detection model (P0) with tamper checks and regions; ISO
 20022 / host-to-host bank links; 99.9 % availability; the connectors; LMS enrolment and sign-in. Configuration only:
 the virus scanner (`CLAMAV_HOST`).
+
+## Re-check of the four files and Jamaica (2026-12-29)
+
+The owner shared the Recruitment, Onboarding and Offboarding SOPs and the HR People and Security use cases again and
+asked to check their requirements with the Jamaica points included (they were reference only until now, see the
+reading rules). Checked against `main` at `f1d5d2d` (after §77, §78 and the restricted-exit fix):
+- a line-by-line read of the SOPs' details (36 items) against the code, each claim with a file and line, the main ones
+  checked again by hand (`CHANNELS`, `RATING_DEFAULT`, the regret letter's signer, `retirement_age_for`,
+  `INTERVIEW_RATINGS`, the join link's channel);
+- the country code for what a Jamaican entity would need (`COUNTRIES`, the payroll, F&F, letter, bank file and privacy
+  code);
+- Jamaica's current rules from public sources (links below), all to be confirmed by the client's adviser.
+
+**Use cases:** unchanged since "Status after phase 12": HR reports, recruitment screening, performance and incentives,
+payroll to bank, learning nudges and supplies are built; the CCTV detection model (P0) waits for the client.
+
+| Finding | Where it goes |
+|---|---|
+| A company cannot be set to Jamaica: no `JM` in `COUNTRIES` (`backend/app/models/org.py:24`), no JMD; payroll outside India and the Gulf makes no deductions (`backend/app/services/payroll_service.py:443`); the F&F warns that the country's rules are not built (`backend/app/routers/compliance.py:1311`); payroll is monthly only | `docs/requirements/jamaica-country-pack.md` (J1-J11) |
+| Jamaican statutory items: TRN and NIS numbers; NIS, NHT, Education Tax, HEART and PAYE; S01, S02, P24 and P45; JMD bank files; vacation, sick and maternity rules; ten public holidays; ETRP Act notice and redundancy pay; the Ministry of Labour letter; NIS letter; retirement 65 / 60; the Data Protection Act's 72-hour breach report | the same file |
+| 16 SOP details with no code yet: named posting channels, interview follow-ups, a yes / no hire question, the regret letter's signatory, the selection call, a welcome e-mail, yearly disclosures, parking and workspace, grade order, cash shortage, the pension exit notice, a configurable exit interview, a signed separation checklist, home security / tracking transfer, two redundancy meetings with counselling content, abandonment confirmations and the death notice by e-mail with nominee shares | `docs/requirements/sop-details-after-p12.md` (D1-D16) |
+| Details that are settings, not code: the rating sheet's 12 traits and bands, advert approval, a 48-hour interview notice, probation 90 days with a 14-day reminder, the onboarding hand-offs by grade | "Setup only" in the same file |
+
+Already right and kept: the shortlist due in 2 working days, offer replies in 3 working days with the next ranked
+choice, documents due after joining (the police record), the health cover after exit per kind (3 / 6 months),
+abandonment after 3 working days, leave taken beyond the earned days in the F&F, Security and IT before a confidential
+exit is told.
+
+**Proposed order (each needs the owner's OK and its own plan):**
+1. Jamaica country pack, after the owner answers the pay-frequency question; seeded from the public figures and every
+   figure editable, as the Gulf packs were (§78's reserved numbers move on: roadmap §79, ADR 0021, the next alembic
+   revision after `f9e35230ae45`). **Built the same day** (owner: monthly pay only): roadmap §79, branch
+   `feat/jamaica-pack`, plan `docs/plans/2026-12-29-p13-jamaica-country-pack.md`.
+2. The SOP details (D1-D16), one block.
+
+**Sources for the Jamaican rules (read 2026-12-29):**
+[TaxAtlas: income tax](https://taxatlas.io/country/jamaica/income-tax),
+[Zettaz Paytime: payroll deductions 2026](https://paytime.zettaz.com/blog/jamaica-payroll-deductions-2026/),
+[Workzoom: NIS and NHT](https://www.workzoom.com/jamaica/compliance/nis-nht/),
+[activpayroll: Jamaica](https://www.activpayroll.com/global-insights/jamaica),
+[Caribbean National Weekly: minimum wage](https://www.caribbeannationalweekly.com/posts/jamaica-approves-minimum-wage-increase-to-j17000-per-week),
+[Tradewinds Brief: minimum wage](https://tradewindsbrief.com/jamaica/minimum-wage-17000/),
+[JIS: paternity and adoption leave](https://jis.gov.jm/information/get-the-facts/family-matters-paternity-adoption-leave/),
+[Workzoom: sick, vacation and maternity leave](https://www.workzoom.com/blog/jamaica-sick-vacation-maternity-leave-employer-guide/),
+[MLSS: Holidays with Pay Order 1973](https://www.mlss.gov.jm/wp-content/uploads/2018/02/Holidays-with-Pay-Order-of-1973.pdf),
+[MLSS: FAQ](https://www.mlss.gov.jm/faq/),
+[Ministry of Justice: ETRP Act](https://laws.moj.gov.jm/legislation/statutes/E/Employment%20(Termination,%20etc.)%20Act.pdf),
+[ILO NATLEX: ETRP Act Regulations](https://natlex.ilo.org/dyn/natlex2/natlex2/files/download/15016/JAM15016.pdf),
+[OECD/IDB: employment protection, Jamaica](https://www.oecd.org/content/dam/oecd/en/publications/reports/2025/03/employment-protection-information-2015-country-notes_c15de892/jamaica_e7ca670d/720f40c5-en.pdf),
+[triblockhr: S01, S02 and P24](https://triblockhr.com/jamaica-s01-s02-filing/),
+[activpayroll: tax reporting update](https://www.activpayroll.com/news-articles/jamaica-updates-to-tax-reporting-process),
+[Myers, Fletcher & Gordon: data breaches](https://myersfletcher.com/responding-to-a-data-breach-in-jamaica/),
+[JIS: NIS pension age](https://jis.gov.jm/age-disparity-for-nis-benefits-being-adjusted/),
+[Office Holidays: Jamaica 2026](https://www.officeholidays.com/countries/jamaica/2026),
+[JCBA ACH specifications](https://citibank.com/icg/sa/latam/jamaica/cash-management/assets/docs/jcba-ach-rules-appendices-specifications.pdf),
+[NCB: e-Link upload guide](https://www.jncb.com/getmedia/a5cd8a7d-5b35-46cf-8ae8-d4a22d1d161a/Troubleshooting-Guide-for-e-Link-File-Upload.pdf?ext=.pdf),
+[Bank of Jamaica: ISO 20022](https://boj.org.jm/?p=35332).
+Most are payroll vendors and law firms, not TAJ or the Ministry: the adviser's confirmation is an open question in
+the requirement.

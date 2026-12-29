@@ -26,7 +26,7 @@ export const DEFAULT_EXIT_LABELS = {
 }
 export const RATING_KEYS = ['manager', 'pay', 'growth', 'workload', 'culture']
 export const OPEN_STATUSES = ['requested', 'acknowledged', 'approved']
-export const NOTICE_COUNTRIES = [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain']]
+export const NOTICE_COUNTRIES = [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain'], ['JM', 'Jamaica']]
 export const CONFIDENTIAL_KINDS = ['termination', 'not_confirmed', 'redundancy']     // 69: HR only until released
 // 69: the letters an exit publishes: [key in exit.letters, document type, HR's label, §77: HR's draft, never theirs]
 export const EXIT_LETTERS = [
@@ -38,6 +38,9 @@ export const EXIT_LETTERS = [
   ['labour_notice', 'labour_office_notice', 'Notice to the labour office', true],
   ['retirement', 'retirement_statement', 'Retirement benefits statement'],
   ['leaving_tax', 'leaving_tax_statement', 'Leaving tax statement'],
+  // §79 Jamaica: the P45 in place of the leaving tax statement; a retiree's NIS contributions
+  ['p45', 'p45', 'P45'],
+  ['nis_contributions', 'nis_contribution_letter', 'NIS contribution letter'],
 ]
 
 // 69: the exit meeting is in the person's site time (no zone), shown as written

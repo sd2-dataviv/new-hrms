@@ -39,7 +39,8 @@ MAX_FACE_PIXELS = 50_000_000         # a 50 MP phone photo; more is refused befo
 TYPES = {"application/pdf": (b"%PDF",), "image/jpeg": (b"\xff\xd8",), "image/png": (b"\x89PNG",), "image/webp": (b"RIFF",)}
 GULF = ("AE", "SA", "QA", "KW", "OM", "BH")
 IBAN_LEN = {"AE": 23, "SA": 24, "QA": 29, "KW": 30, "OM": 23, "BH": 22}
-REQUIRED_DOCS = {"IN": ["photo", "pan_card", "aadhaar_masked"], "GULF": ["photo", "passport"]}
+REQUIRED_DOCS = {"IN": ["photo", "pan_card", "aadhaar_masked"], "GULF": ["photo", "passport"],
+                 "JM": ["photo", "national_id"]}                          # §79: a valid photo ID
 SETTINGS_KEY = "preboarding"
 DEFAULTS = {"sections": {s: True for s in SECTIONS}, "documents": REQUIRED_DOCS, "min_age": 18,
             "policies": True}                                # §77: policies to accept on the join link
@@ -69,7 +70,7 @@ def save_settings(db: Session, changes: dict) -> dict:
     if "sections" in changes:
         cur["sections"].update({k: bool(v) for k, v in changes["sections"].items() if k in SECTIONS})
     if "documents" in changes:
-        cur["documents"] = {k: [d for d in v if d in DOC_KINDS] for k, v in changes["documents"].items() if k in ("IN", "GULF")}
+        cur["documents"] = {k: [d for d in v if d in DOC_KINDS] for k, v in changes["documents"].items() if k in ("IN", "GULF", "JM")}
     if "min_age" in changes:
         cur["min_age"] = int(changes["min_age"])
     if "policies" in changes:                               # §77: policies to accept on the join link
@@ -90,7 +91,7 @@ def country_of(db: Session, c: Candidate) -> str:
 
 
 def region(country: str) -> str:
-    return "GULF" if country in GULF else "IN"
+    return "JM" if country == "JM" else "GULF" if country in GULF else "IN"
 
 
 def enabled(db: Session, c: Candidate | None = None) -> list[str]:
@@ -101,7 +102,9 @@ def enabled(db: Session, c: Candidate | None = None) -> list[str]:
 
 
 def country_list(db: Session, c: Candidate) -> list[str]:
-    return list(settings_of(db)["documents"].get(region(country_of(db, c)), []))
+    docs = settings_of(db)["documents"]                    # §79: a region never saved keeps its default
+    r = region(country_of(db, c))
+    return list(docs[r] if r in docs else REQUIRED_DOCS.get(r, []))
 
 
 def required_docs(db: Session, c: Candidate) -> list[str]:
@@ -196,6 +199,16 @@ def check_section(db: Session, c: Candidate, key: str, d: dict) -> dict:
             if not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", ifsc):
                 errors.append(_err("ifsc", "IFSC: 11 characters, like SBIN0001234 (the 5th is a zero)"))
             out.update(account_number=acc, ifsc=ifsc, bank_name=_text(d, "bank_name", "Bank", errors, required=False))
+        elif region(country) == "JM":                                   # §79: account and bank / branch code
+            acc = re.sub(r"[\s-]", "", str(d.get("account_number") or ""))
+            if not re.fullmatch(r"\d{6,18}", acc):
+                errors.append(_err("account_number", "Account number: 6 to 18 digits"))
+            elif re.sub(r"[\s-]", "", str(d.get("account_number_again") or "")) != acc:
+                errors.append(_err("account_number_again", "The two account numbers are not the same"))
+            branch = re.sub(r"[\s|/-]", "", str(d.get("branch_code") or "")).upper()
+            if branch and not re.fullmatch(r"[A-Z0-9]{3,11}", branch):
+                errors.append(_err("branch_code", "Bank and branch code: 3 to 11 letters or digits, like 077035"))
+            out.update(account_number=acc, branch_code=branch or None, bank_name=_text(d, "bank_name", "Bank", errors))
         else:
             iban = re.sub(r"\s", "", str(d.get("iban") or "")).upper()
             if not iban_ok(iban):
@@ -218,6 +231,14 @@ def check_section(db: Session, c: Candidate, key: str, d: dict) -> dict:
             if uan and len(uan) != 12:
                 errors.append(_err("uan", "UAN: 12 digits (leave empty if you never had PF)"))
             out.update(pan=pan, aadhaar_last4=last4, uan=uan or None)
+        elif region(country) == "JM":                                   # §79: TRN and NIS number
+            trn = re.sub(r"[\s-]", "", str(d.get("trn") or ""))
+            if not re.fullmatch(r"\d{9}", trn):
+                errors.append(_err("trn", "TRN: 9 digits, like 123-456-789"))
+            nis = re.sub(r"[\s-]", "", str(d.get("nis_number") or "")).upper()
+            if nis and not re.fullmatch(r"[A-Z0-9]{6,12}", nis):
+                errors.append(_err("nis_number", "NIS number: 6 to 12 letters or digits, like A123456"))
+            out.update(trn=trn, nis_number=nis or None)
         else:
             pno = str(d.get("passport_no") or "").strip().upper()
             if not re.fullmatch(r"[A-Z0-9]{6,12}", pno):

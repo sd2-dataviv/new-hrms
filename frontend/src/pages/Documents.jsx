@@ -28,9 +28,12 @@ const DOC_TYPES = [
 
 // §77: letters made from an exit (Exits → Letters), named here but not made from this page
 const EXIT_LABELS = { termination_letter: 'Termination Letter', labour_office_notice: 'Notice to the Labour Office',
-  retirement_statement: 'Retirement Benefits Statement', leaving_tax_statement: 'Leaving Tax Statement' }
+  retirement_statement: 'Retirement Benefits Statement', leaving_tax_statement: 'Leaving Tax Statement',
+  p45: 'P45', nis_contribution_letter: 'NIS Contribution Letter' }     // §79 Jamaica
 // The labour office notice is filed by HR, never published to the person
 const HR_ONLY_TYPES = ['labour_office_notice']
+// §79: made by Compliance → Monthly Files → Jamaica Returns
+const RETURN_LABELS = { p24_certificate: 'P24 Certificate' }
 
 // Employees only ever receive 'published' rows from the API, so the other
 // states appear on admin screens alone.
@@ -160,7 +163,7 @@ export default function Documents() {
   const fp = (key) => ({ id: `doc-${key}`, ...f(key), ...invalidProps(`doc-${key}`, errors[key]) })
   const Err = ({ k }) => (errors[k] ? <p id={`doc-${k}-error`} className="field-error" role="alert">{errors[k]}</p> : null)
 
-  const docLabel = (t) => DOC_TYPES.find((d) => d.value === t)?.label || EXIT_LABELS[t] || t
+  const docLabel = (t) => DOC_TYPES.find((d) => d.value === t)?.label || EXIT_LABELS[t] || RETURN_LABELS[t] || t
 
   const handleDownload = async (filename) => {
     try {

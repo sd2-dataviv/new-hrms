@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus, Trash2, ChevronLeft, ChevronRight, CalendarDays, Copy } from 'lucide-react'
+import { Loader2, Plus, Trash2, ChevronLeft, ChevronRight, CalendarDays, Copy, Download } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -41,6 +41,13 @@ export default function HolidaysModal({ onClose }) {
     queryKey: ['locations'],
     queryFn: () => api.get('/api/locations').then((r) => r.data),
   })
+  // §79: a Jamaican company's sites can load the year's public holidays (a site with no company is the default one's)
+  const { data: entities = [] } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data), staleTime: 300_000 })
+  const jmIds = entities.filter((e) => e.country === 'JM').map((e) => e.id)
+  const defaultId = entities.find((e) => e.is_default)?.id
+  const jmSites = locations.filter((l) => l.is_active && jmIds.includes(l.entity_id ?? defaultId))
+  const [jmSite, setJmSite] = useState('')
+  const jmPick = jmSites.some((l) => String(l.id) === jmSite) ? jmSite : String(jmSites[0]?.id ?? '')
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['holidays'] })
@@ -87,6 +94,11 @@ export default function HolidaysModal({ onClose }) {
     },
     onError: (e) => toast.error(errorText(e, 'Could not add the holiday')),
   })
+  const loadJm = useMutation({
+    mutationFn: () => api.post('/api/holidays/load-country', { year, location_id: Number(jmPick) }).then((r) => r.data),
+    onSuccess: (d) => { refresh(); toast.success(`Added ${d.added}, skipped ${d.skipped}`); leaveNote(d.leave) },
+    onError: (e) => toast.error(errorText(e, 'Could not load the Jamaican holidays')),
+  })
   const remove = useMutation({
     mutationFn: (id) => api.delete(`/api/holidays/${id}`),
     onSuccess: (r) => { refresh(); toast.success('Holiday removed'); leaveNote(r.data?.leave, false) },
@@ -119,6 +131,27 @@ export default function HolidaysModal({ onClose }) {
             <button type="button" onClick={() => setYear(year + 1)} disabled={year >= 2100} aria-label="Next year"
               className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"><ChevronRight size={15} /></button>
           </div>
+
+          {jmSites.length > 0 && (
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3" data-testid="jm-holidays">
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="text-sm font-medium text-slate-900">Jamaican Public Holidays</p>
+                <p className="text-xs text-slate-500">Adds {year}'s public holidays to the site once (a day that is already a holiday is skipped). Edit or remove them after.</p>
+              </div>
+              {jmSites.length > 1 && (
+                <div className="min-w-0">
+                  <label htmlFor="jm-hol-site" className="label">Site</label>
+                  <select id="jm-hol-site" className="input" value={jmPick} onChange={(e) => setJmSite(e.target.value)} data-testid="jm-holidays-site">
+                    {jmSites.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                </div>
+              )}
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => loadJm.mutate()} disabled={loadJm.isPending || !jmPick}
+                data-testid="jm-holidays-load" aria-label={`Load Jamaican holidays for ${year}${jmSites.length === 1 ? ` at ${jmSites[0].name}` : ''}`}>
+                {loadJm.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Load Jamaican Holidays
+              </button>
+            </div>
+          )}
 
           {isLoading ? <LoadingSpinner size="sm" /> : isError ? (
             <LoadError error={error} onRetry={refetch} retrying={isFetching} compact testId="holidays-load-error" />
