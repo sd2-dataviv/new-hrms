@@ -6,10 +6,15 @@
                             it attached, phone candidates the polite text in their language
   queue(app) / send_due     bulk rejections (closing a job, Send Regret Letters) go from the 10-minute job
   queue_vacancy(db, v, by)  every rejected, untold applicant of a job (since §70) gets a letter queued
+  signatory / save_signature  §80 D4: the person in HR named in Hiring Settings signs every letter (name, title, their
+                            own saved signature); none named: the rejecting user or "Human Resources"
 """
 from __future__ import annotations
 
+import base64
 import logging
+import os
+import secrets
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -25,14 +30,78 @@ log = logging.getLogger(__name__)
 SEND_PER_RUN = 100
 
 
+def sign_dir() -> str:
+    return os.path.join(os.path.dirname(rc.FILES_DIR), "regret_signatures")
+
+
+def signatory(db: Session) -> dict | None:
+    """§80 D4: the named signatory while they still work here."""
+    cfg = rc.settings_of(db)["regret_signatory"] or {}
+    if not cfg.get("person_id"):
+        return None
+    p = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == cfg["person_id"]).first()
+    if p is None or not p.is_active:
+        return None
+    return {"person_id": p.id, "name": p.name, "title": cfg.get("title") or p.designation or "Human Resources",
+            "signature": cfg.get("signature"), "signed_at": cfg.get("signed_at")}
+
+
+def signatory_view(db: Session) -> dict | None:
+    cfg = rc.settings_of(db)["regret_signatory"] or {}
+    if not cfg.get("person_id"):
+        return None
+    who = signatory(db)
+    p = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == cfg["person_id"]).first()
+    return {"person_id": cfg["person_id"], "name": p.name if p else None, "title": cfg.get("title"),
+            "has_signature": bool(cfg.get("signature")), "signed_at": cfg.get("signed_at"), "active": who is not None}
+
+
+def signature_png(who: dict | None) -> bytes | None:
+    from app.services import filestore
+    if not who or not who.get("signature"):
+        return None
+    try:
+        return filestore.read(os.path.join(sign_dir(), who["signature"]))
+    except Exception:  # noqa: BLE001  (the letter still goes, with the name and title)
+        log.warning("regret signature not read", exc_info=True)
+        return None
+
+
+def save_signature(db: Session, user: Employee, png: bytes | None) -> dict:
+    """The named signatory saves (or with no drawing removes) their own signature; full HR may remove it."""
+    from app.services import filestore
+    cfg = dict(rc.settings_of(db)["regret_signatory"] or {})
+    if not cfg.get("person_id"):
+        from fastapi import HTTPException
+        raise HTTPException(409, "Name the regret letters' signatory in Hiring Settings first")
+    if png is not None and cfg["person_id"] != user.id:
+        from app.core.errors import AppError
+        raise AppError(403, "Only the signatory saves their own signature", code="not_the_signatory")
+    name = None
+    if png is not None:
+        name = f"regret-{user.id}-{secrets.token_hex(6)}.png"
+        filestore.write(os.path.join(sign_dir(), name), png)
+    cfg.update(signature=name, signed_at=datetime.utcnow().isoformat(timespec="seconds") if name else None)
+    rc.save_settings(db, {"regret_signatory": cfg})
+    log_action(db, "regret_signature_saved" if name else "regret_signature_removed", user.id,
+               {"person_id": cfg["person_id"]}, resource_type="settings")
+    db.commit()
+    return signatory_view(db)
+
+
 def letter_html(db: Session, app: Application, by: Employee | None = None) -> str:
     from app.services import document_service, org_scope
     a, v = app.applicant, app.vacancy
     ent = db.query(LegalEntity).filter(LegalEntity.id == a.entity_id).execution_options(skip_scope=True).first()
+    who = signatory(db)
+    png = signature_png(who)
     return document_service.render_html("regret_letter", {
         "company": org_scope.letterhead(ent), "ref_no": f"REG/{datetime.utcnow():%Y}/{app.id:05d}",
         "today": datetime.utcnow().strftime("%d %B %Y"), "name": a.name, "job": v.title, "code": v.code,
-        "pool": bool(a.pool_consent), "signer_name": by.name if by is not None else "Human Resources"})
+        "pool": bool(a.pool_consent),
+        "signer_name": who["name"] if who else by.name if by is not None else "Human Resources",
+        "signer_title": who["title"] if who else None,
+        "signature": base64.b64encode(png).decode() if png else None})
 
 
 def letter_pdf(db: Session, app: Application, by: Employee | None = None) -> bytes:
@@ -66,7 +135,8 @@ def send(db: Session, app: Application, by: Employee | None = None) -> str:
     app.regret_sent_at, app.regret_due_at, app.told_at = now, None, now
     out = "no_contact" if (msg.meta or {}).get("delivery") == "no_contact" else "sent"
     log_action(db, "regret_sent", by.id if by else None, {"code": v.code, "delivery": (msg.meta or {}).get("delivery")
-                                                          or "phone", "reason_code": app.reason_code},
+                                                          or "phone", "reason_code": app.reason_code,
+                                                          "signatory": (signatory(db) or {}).get("person_id")},
                resource_type="application", resource_id=app.id)
     db.commit()
     return out

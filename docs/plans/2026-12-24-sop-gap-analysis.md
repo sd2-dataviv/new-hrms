@@ -522,7 +522,10 @@ exit is told.
    figure editable, as the Gulf packs were (§78's reserved numbers move on: roadmap §79, ADR 0021, the next alembic
    revision after `f9e35230ae45`). **Built the same day** (owner: monthly pay only): roadmap §79, branch
    `feat/jamaica-pack`, plan `docs/plans/2026-12-29-p13-jamaica-country-pack.md`.
-2. The SOP details (D1-D16), one block.
+2. The SOP details (D1-D16), one block. **Built the same day** with D0 and D17 (owner: build every requirement of
+   the four files): roadmap §80, branch `feat/sop-details-p14`, plan `docs/plans/2026-12-29-p14-sop-details.md`.
+   What is still open needs the client or a vendor: the CCTV detection model, SV University enrolment and sign-in,
+   host-to-host bank links, the eRecruiter / SAGE / pension-administrator connectors, the Jamaican adviser's answers.
 
 **Sources for the Jamaican rules (read 2026-12-29):**
 [TaxAtlas: income tax](https://taxatlas.io/country/jamaica/income-tax),

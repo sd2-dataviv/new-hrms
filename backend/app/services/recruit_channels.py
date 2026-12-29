@@ -4,7 +4,8 @@ channels, agency links, the Indeed XML feed, and the resume store shared by e-ma
 
   account_view / save_account / test_account     a portal's account (sealed; secrets shown as ***)
   job_of(db, v)                                  the vacancy as a connector reads it (texts per language)
-  post(db, v, channels, by)                      post on each channel (live via the API, or manual + kit)
+  post(db, v, channels, by, names)               post on each channel (live via the API, or manual + kit); §80 D1:
+                                                 HR's named channels (Hiring Settings) as "other" posts with a run
   close_post / close_posts(db, v)                close one / every live post (call when a vacancy closes / pauses)
   sync_google(db, v)                             Google for Jobs: live while the vacancy is public and open
   agency_link / open_agency                      a per-vacancy, per-agency submission link
@@ -176,12 +177,18 @@ def connected(db: Session, entity_id: int, channel: str) -> bool:
     return channel in CONNECTORS and jc.get(channel, account_of(db, entity_id, channel)).has_credentials()
 
 
+def label(p: ChannelPost) -> str:
+    """§80 D1: a named channel's name, else the channel."""
+    return p.channel_name or p.channel
+
+
 def post_view(p: ChannelPost, db: Session | None = None) -> dict:
     meta = dict(p.meta or {})
     if p.channel == "agency":
         meta["links"] = [{k: x.get(k) for k in ("agency_id", "agency", "fee", "created_at", "revoked")}
                          for x in meta.get("links", [])]
-    return {"id": p.id, "vacancy_id": p.vacancy_id, "channel": p.channel, "status": p.status,
+    return {"id": p.id, "vacancy_id": p.vacancy_id, "channel": p.channel, "channel_name": p.channel_name or None,
+            "status": p.status,
             "external_id": p.external_id, "url": p.url, "cost": p.cost, "currency": p.currency, "error": p.error,
             "posted_at": p.posted_at.isoformat() if p.posted_at else None,
             "closed_at": p.closed_at.isoformat() if p.closed_at else None, "meta": meta,
@@ -190,24 +197,64 @@ def post_view(p: ChannelPost, db: Session | None = None) -> dict:
             "connected": connected(db, p.entity_id, p.channel) if db is not None else p.channel == "google"}
 
 
-def _post_row(db: Session, v: Vacancy, channel: str) -> ChannelPost:
-    p = db.query(ChannelPost).filter(ChannelPost.vacancy_id == v.id, ChannelPost.channel == channel).first()
+def _post_row(db: Session, v: Vacancy, channel: str, name: str = "") -> ChannelPost:
+    p = db.query(ChannelPost).filter(ChannelPost.vacancy_id == v.id, ChannelPost.channel == channel,
+                                     ChannelPost.channel_name == name).first()
     if p is None:
-        p = ChannelPost(vacancy_id=v.id, entity_id=v.entity_id, channel=channel, currency=v.currency)
+        p = ChannelPost(vacancy_id=v.id, entity_id=v.entity_id, channel=channel, channel_name=name,
+                        currency=v.currency)
         db.add(p)
         db.flush()
     return p
 
 
-def post(db: Session, v: Vacancy, channels: list[str], by=None) -> list[dict]:
+def _named(db: Session, names: list[str]) -> list[dict]:
+    have = {c["name"].lower(): c for c in rc.posting_channels(db)}
+    bad = [n for n in names if str(n).strip().lower() not in have]
+    if bad:
+        raise _err("names", f"Not a channel in Hiring Settings: {', '.join(str(b)[:80] for b in bad)}")
+    return list({have[str(n).strip().lower()]["name"]: have[str(n).strip().lower()] for n in names}.values())
+
+
+def _post_named(db: Session, v: Vacancy, c: dict, job: dict, by=None) -> dict:
+    """§80 D1: a named channel is posted by hand with its kit; its run starts today for the channel's days."""
+    p = _post_row(db, v, "other", c["name"])
+    if p.status not in LIVE:
+        today = date.today()
+        p.status, p.error, p.posted_at, p.closed_at = "manual", None, datetime.utcnow(), None
+        p.posted_by = getattr(by, "id", None)
+        p.runs_from, p.runs_to = today, today + timedelta(days=int(c["run_days"]) - 1)
+        p.meta = {**(p.meta or {}), "kind": c["kind"]}
+    db.flush()
+    return {**post_view(p, db), "kit": named_kit(job, p)}
+
+
+def named_kit(job: dict, p: ChannelPost) -> dict:
+    """The kit with a link that counts applicants for this one post."""
+    return {**jc.kit(job, p.channel, src=f"post-{p.id}"), "channel_name": p.channel_name}
+
+
+def tracked_post(db: Session, v: Vacancy, src: str | None) -> ChannelPost | None:
+    """§80 D1: "post-<id>" in a tracked link: that post of this vacancy."""
+    m = re.fullmatch(r"post-(\d{1,9})", (src or "").strip())
+    if not m:
+        return None
+    return (db.query(ChannelPost).execution_options(skip_scope=True)
+            .filter(ChannelPost.id == int(m.group(1)), ChannelPost.vacancy_id == v.id).first())
+
+
+def post(db: Session, v: Vacancy, channels: list[str], by=None, names: list[str] | None = None) -> list[dict]:
     """Post on each channel; returns each post with its kit when it is manual."""
     bad = [c for c in channels if c not in POSTABLE]
     if bad:
         raise _err("channels", f"Unknown channel: {', '.join(bad)}")
+    named = _named(db, names or [])
+    if not channels and not named:
+        raise _err("channels", "Tick at least one channel")
     if not is_open(v):
         raise HTTPException(409, f"{v.code} is not open: open the vacancy before posting it")
     job = job_of(db, v)
-    out = []
+    out = [_post_named(db, v, c, job, by) for c in named]
     for ch in dict.fromkeys(channels):
         p = _post_row(db, v, ch)
         if ch == "google":
@@ -229,14 +276,14 @@ def post(db: Session, v: Vacancy, channels: list[str], by=None) -> list[dict]:
         out.append(view)
     from app.services.audit_service import log_action
     log_action(db, "vacancy_posted", performed_by=getattr(by, "id", None), resource_type="vacancy", resource_id=v.id,
-               details={"channels": [o["channel"] + ":" + o["status"] for o in out]})
+               details={"channels": [(o["channel_name"] or o["channel"]) + ":" + o["status"] for o in out]})
     db.flush()
     return out
 
 
 def kit_of(db: Session, p: ChannelPost) -> dict:
     v = db.get(Vacancy, p.vacancy_id)
-    return jc.kit(job_of(db, v), p.channel)
+    return named_kit(job_of(db, v), p) if p.channel_name else jc.kit(job_of(db, v), p.channel)
 
 
 def update_post(p: ChannelPost, data: dict) -> ChannelPost:
@@ -303,7 +350,7 @@ def close_due_posts(db: Session, today: date | None = None) -> dict:
     by_vacancy: dict[int, tuple[Vacancy, list[str]]] = {}
     for p, v in rows:
         close_post(db, p)
-        by_vacancy.setdefault(v.id, (v, []))[1].append(p.channel)
+        by_vacancy.setdefault(v.id, (v, []))[1].append(label(p))
     for v, channels in by_vacancy.values():
         log_action(db, "post_closed_auto", resource_type="vacancy", resource_id=v.id,
                    details={"code": v.code, "channels": channels})

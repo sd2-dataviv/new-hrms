@@ -908,17 +908,21 @@ def apply_form(db: Session, entity_id: int, *, name: str, phone: str, code: str 
         check_resume(*resume, lang=lang)
     phone = normal_phone(db, entity_id, phone, lang)
     verified = verify_otp(db, entity_id, phone, code, lang)
-    source = src if src in CHANNELS else "careers"
+    from app.services.recruit_channels import tracked_post
+    post = tracked_post(db, v, src)                                  # §80 D1: a named channel's own link
+    source = post.channel if post else src if src in CHANNELS else "careers"
     # QA-01: only the phone finds an existing person; without a code their record is not changed or shown
     trusted = verified or rc.find_applicant(db, entity_id, phone, None) is None
     a, made = rc.upsert_applicant(db, entity_id, name=name, phone=phone, email=email, language=lang, source=source,
-                                  source_detail=None if src in CHANNELS or not src else str(src)[:150],
+                                  source_detail=(post.channel_name or None) if post else
+                                  None if src in CHANNELS or not src else str(src)[:150],
                                   consent=True, pool_consent=bool(pool_consent), match_email=False, trusted=trusted)
     if verified:
         a.phone_verified_at = datetime.utcnow()
     if trusted:
         a.language = lang
-    app, new = rc.apply(db, a, v, source=source, answers=clean, expected_pay=expected_pay, update=trusted)
+    app, new = rc.apply(db, a, v, source=source, answers=clean, expected_pay=expected_pay, update=trusted,
+                        channel_post_id=post.id if post else None)
     if resume is not None and trusted:
         store_resume(db, a, *resume, lang=lang)
     outcome = screen(db, app) if new else "already"

@@ -319,6 +319,8 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
     joiner_documents.at_hire(db, c, emp)                       # Phase 5: what is still owed goes to My Documents
     joiner_policies.at_hire(db, c, emp)                        # §77: policies accepted on the join link
     signer_forms.at_hire(db, c, emp)                           # and the forms they signed to their vault
+    from app.services import disclosures
+    disclosures.at_hire(db, emp)                               # §80 D7: the on-joining disclosure forms
     if getattr(c, "salary_structure_id", None) and (c.pay_basis or "monthly") == "monthly":   # 26 D: as offered
         from app.models.salary import EmployeeStructure
         y, m = c.joining_date.year, c.joining_date.month

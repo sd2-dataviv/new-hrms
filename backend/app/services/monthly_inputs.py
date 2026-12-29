@@ -342,6 +342,7 @@ COLUMNS = [
     _c("other_earning", "Other earning", help="Anything else paid once"),
     _c("other_label", "Other earning: what for", help="Shown on the payslip, e.g. Night allowance Oct"),
     _c("fine", "Fine"), _c("damage", "Damage or loss"), _c("uniform", "Uniform"), _c("canteen", "Canteen"),
+    _c("shortage", "Cash shortage"),                                          # §80
     _c("other_deduction", "Other deduction"), _c("deduction_note", "Deduction note", help="Optional"),
     _c("days", "Paid days + / -", help="e.g. 1 or -0.5 (half days); blank = none"),
     _c("days_reason", "Paid days: reason", help="Shown on the payslip, e.g. Camera missed 14 Oct"),
@@ -350,7 +351,8 @@ COLUMNS = [
 ]
 EARN_COLS = {"bonus": "bonus", "other_earning": "other"}
 OLD_COLUMNS = [_c("incentive", "Incentive")]         # an older sheet's column: refused when filled (Phase 7)
-DED_COLS = {"fine": "fine", "damage": "damage", "uniform": "uniform", "canteen": "canteen", "other_deduction": "other"}
+DED_COLS = {"fine": "fine", "damage": "damage", "uniform": "uniform", "canteen": "canteen", "shortage": "shortage",
+            "other_deduction": "other"}
 INFO_HEADERS = ["Entered on screen (kept)", "Status"]
 
 
@@ -383,7 +385,7 @@ def template(db: Session, year: int, month: int, entity_id: int | None = None, l
         rows.append([e.employee_code or "", e.name,
                      *(sheet_in[k].amount if k in sheet_in else "" for k in ("bonus", "other")),
                      (sheet_in["other"].label or "") if "other" in sheet_in else "",
-                     *(sheet_d[k].amount if k in sheet_d else "" for k in ("fine", "damage", "uniform", "canteen", "other")),
+                     *(sheet_d[k].amount if k in sheet_d else "" for k in ("fine", "damage", "uniform", "canteen", "shortage", "other")),
                      note, a.days if a is not None else "", a.reason if a is not None else "",
                      "yes" if e.id in held else "", held.get(e.id, ""),
                      "; ".join(screen), "Final: reopen it first" if e.id in finals else

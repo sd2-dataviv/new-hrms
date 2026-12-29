@@ -55,7 +55,8 @@ function SheetForm({ data, onSaved, onChanged }) {
   }))
   const [rows, setRows] = useState(start)
   const [comments, setComments] = useState(data.comments || '')
-  const [rec, setRec] = useState(data.recommendation || '')
+  const allowed = data.recommendations || Object.keys(SHEET_RECS)        // §80 D3: yes / no, or the four levels
+  const [rec, setRec] = useState(allowed.includes(data.recommendation) ? data.recommendation : '')
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
   const readOnly = !data.can_edit
@@ -105,8 +106,8 @@ function SheetForm({ data, onSaved, onChanged }) {
       <section className="card p-4 space-y-4" aria-label="Comments and recommendation">
         <fieldset disabled={readOnly || busy}>
           <legend className="label label-req">Recommendation</legend>
-          <div className="flex flex-wrap gap-1.5" data-testid="sheet-recommendation">
-            {Object.entries(SHEET_RECS).map(([k, [l]]) => (
+          <div className="flex flex-wrap gap-1.5" data-testid="sheet-recommendation" data-choices={allowed.join(' ')}>
+            {Object.entries(SHEET_RECS).filter(([k]) => allowed.includes(k)).map(([k, [l]]) => (
               <label key={k} className={`flex items-center gap-1.5 rounded-md border px-3 min-h-11 sm:min-h-10 text-sm cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500/40 ${rec === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
                 <input type="radio" name="sheet-rec" value={k} checked={rec === k} onChange={() => { setRec(k); setErrs((x) => ({ ...x, recommendation: '' })) }} {...invalidProps('sheet-rec', errs.recommendation)} /> {l}
               </label>

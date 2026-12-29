@@ -135,6 +135,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(succession.inbox_items(db, user))
     from app.services import surveys                         # Phase 16 A: surveys to answer
     out.extend(surveys.inbox_items(db, user))
+    from app.services import disclosures                     # §80 D7: disclosures to fill; HR: rounds overdue
+    out.extend(disclosures.inbox_items(db, user))
     from app.services import feed                            # Phase 16 B: reported comments (HR), award nominations (managers)
     out.extend(feed.inbox_items(db, user))
     from app.services import okr                             # Phase 15 C: check-ins due, feedback asked, 1:1s today/tomorrow
@@ -184,6 +186,7 @@ _KIND_AREA = {"leave": "leave", "overtime": "attendance", "correction": "attenda
 _KIND_AREA["successor_proposed"] = "succession"                     # §74
 _KIND_AREA["jd_proposal"] = "hiring"                               # §77
 _KIND_AREA["privacy_request"] = "privacy"                         # §77
+_KIND_AREA["disclosure_overdue"] = "disclosures"                  # §80 D7
 
 
 def _for_custom_role(db: Session, user: Employee, items: list[dict]) -> list[dict]:

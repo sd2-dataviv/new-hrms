@@ -1158,7 +1158,7 @@ class DeductionIn(BaseModel):
     employee_id: int
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
-    kind: Literal["canteen", "uniform", "fine", "damage", "other"]
+    kind: Literal["canteen", "uniform", "fine", "damage", "other", "shortage"]
     amount: float = Field(gt=0, le=10_000_000, allow_inf_nan=False)
     note: Optional[str] = Field(None, max_length=300)
 

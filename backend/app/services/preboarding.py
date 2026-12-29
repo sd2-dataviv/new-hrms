@@ -816,7 +816,7 @@ def extend_links(db: Session, c: Candidate) -> int:
 
 
 def send_link(db: Session, c: Candidate, base: str, fresh: bool = False, notify: bool = True) -> dict:
-    """The pre-boarding link by WhatsApp: the same link again (an old message keeps
+    """The pre-boarding link by WhatsApp (and e-mail, §80 D6): the same link again (an old message keeps
     working), or with fresh=True a new one (the old one stops)."""
     from app.services import candidates, messaging
     if c.status not in ("accepted", "preboarding", "ready"):
@@ -829,11 +829,12 @@ def send_link(db: Session, c: Candidate, base: str, fresh: bool = False, notify:
     db.commit()
     url = f"{base}/join/{raw}"
     if not notify:
-        return {"link": url, "message": None}
+        return {"link": url, "message": None, "email": None}
     ent = candidates.entity_of(db, c)
     log = messaging.notify_phone(db, c.phone, ent.country if ent else None, "preboarding_link", lang=c.language,
                                  candidate_id=c.id, name=c.name.split(" ")[0], link=url)
-    return {"link": url, "message": log.status if log else "not sent"}
+    from app.services import preboarding_mail
+    return {"link": url, "message": log.status if log else "not sent", "email": preboarding_mail.send(db, c, url)}
 
 
 def start(db: Session, c: Candidate, base: str) -> dict:

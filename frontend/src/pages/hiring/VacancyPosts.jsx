@@ -16,7 +16,7 @@ import { CopyButton, LinkBox, POST_STATUS } from './channelsCommon'
 import { ALL_LANGS, dirOf } from '../../i18n/langs'
 
 /* Roadmap 29 F: where a vacancy is posted (portals, Google, manual channels, agency links), on the vacancy page.
- *   GET /api/recruit/channels/vacancies/{id}/posts   POST .../post {channels}   PUT /posts/{id}   POST /posts/{id}/close
+ *   GET /api/recruit/channels/vacancies/{id}/posts   POST .../post {channels, names}   PUT /posts/{id}   POST /posts/{id}/close
  *   GET /posts/{id}/kit   POST /posts/{id}/fetch   POST /vacancies/{id}/agency-link {agency_id, fee} */
 
 const BASE = '/api/recruit/channels'
@@ -27,6 +27,10 @@ const NOTE = {
   whatsapp: 'A message with a tracked link for WhatsApp groups.', qr: 'A poster QR for the gate or notice board.',
 }
 
+const KIND = { newspaper: 'Newspaper', job_board: 'Job Board', intranet: 'Intranet', other: 'Other' }
+// §80 D1: a named channel's name, else the channel's label
+const postLabel = (p) => p.channel_name || CHANNELS[p.channel] || cap(p.channel)
+
 function PostStatus({ status }) {
   const [label, tone] = POST_STATUS[status] || [cap(status), 'slate']
   return <Badge tone={tone}>{label}</Badge>
@@ -36,10 +40,10 @@ function PostStatus({ status }) {
 
 export function KitDialog({ kit, onClose }) {
   return (
-    <Modal title={`Post by Hand: ${CHANNELS[kit.channel] || cap(kit.channel)}`} titleId="kit-title" onClose={onClose} wide testid="kit-dialog">
+    <Modal title={`Post by Hand: ${postLabel(kit)}`} titleId="kit-title" onClose={onClose} wide testid="kit-dialog">
       <div className="space-y-4 text-sm">
         <div>
-          <p className="label">Tracked apply link (applicants from it count for {CHANNELS[kit.channel] || kit.channel})</p>
+          <p className="label">Tracked apply link (applicants from it count for {postLabel(kit)})</p>
           <LinkBox url={kit.link} label="Tracked apply link" testid="kit-link" />
         </div>
         <div className="grid gap-4 md:grid-cols-[1fr_auto]">
@@ -80,26 +84,32 @@ export function KitDialog({ kit, onClose }) {
 
 function PostDialog({ vacancyId, info, onClose, onKit }) {
   const qc = useQueryClient()
-  const have = new Set((info.posts || []).filter((p) => ['live', 'manual'].includes(p.status)).map((p) => p.channel))
+  const live = (info.posts || []).filter((p) => ['live', 'manual'].includes(p.status))
+  const have = new Set(live.filter((p) => !p.channel_name).map((p) => p.channel))
+  const haveNamed = new Set(live.filter((p) => p.channel_name).map((p) => p.channel_name.toLowerCase()))
+  const named = info.named_channels || []
   const [picked, setPicked] = useState([])
+  const [names, setNames] = useState([])
   const [result, setResult] = useState(null)
   const [err, setErr] = useState({ fields: {}, text: '' })
   const post = useMutation({
-    mutationFn: () => api.post(`${BASE}/vacancies/${vacancyId}/post`, { channels: picked }).then((r) => r.data),
+    mutationFn: () => api.post(`${BASE}/vacancies/${vacancyId}/post`, { channels: picked, names }).then((r) => r.data),
     onSuccess: (r) => { setResult(r.posts); qc.invalidateQueries({ queryKey: ['hiring', 'posts', vacancyId] }) },
-    onError: (e) => { setErr(splitErrors(e, ['channels'], 'Could not post the vacancy')); focusFirstError() },
+    onError: (e) => { setErr(splitErrors(e, ['channels', 'names'], 'Could not post the vacancy')); focusFirstError() },
   })
   const toggle = (c) => { setPicked(picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c]); setErr({ fields: {}, text: '' }) }
-  const close = () => (result || confirmDiscard(picked.length > 0)) && onClose()
+  const toggleName = (n) => { setNames(names.includes(n) ? names.filter((x) => x !== n) : [...names, n]); setErr({ fields: {}, text: '' }) }
+  const close = () => (result || confirmDiscard(picked.length + names.length > 0)) && onClose()
   return (
     <Modal title="Post This Vacancy" titleId="post-title" onClose={close} testid="post-dialog">
       {result ? (
         <div className="space-y-3">
           <ul className="space-y-2">
             {result.map((p) => (
-              <li key={p.channel} className="rounded-lg border border-slate-200 p-2.5 text-sm space-y-1" data-testid="post-result">
+              <li key={p.id} className="rounded-lg border border-slate-200 p-2.5 text-sm space-y-1" data-testid="post-result">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium flex-1 min-w-0">{CHANNELS[p.channel] || cap(p.channel)}</span>
+                  <span className="font-medium flex-1 min-w-0 [overflow-wrap:anywhere]">{postLabel(p)}</span>
+                  {p.runs_to && p.channel_name && <span className="text-xs text-slate-600" data-testid="p14-rec-post-result-run">until {fmtDay(p.runs_to)}</span>}
                   <PostStatus status={p.status} />
                   {p.kit && <button type="button" className="btn-secondary text-xs" onClick={() => onKit(p.kit)} data-testid="post-result-kit"><QrCode size={14} /> Kit</button>}
                 </div>
@@ -110,7 +120,22 @@ function PostDialog({ vacancyId, info, onClose, onKit }) {
           <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
         </div>
       ) : (
-        <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!picked.length) { setErr({ fields: { channels: 'Tick at least one channel' }, text: '' }); focusFirstError(); return } post.mutate() }}>
+        <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!picked.length && !names.length) { setErr({ fields: { channels: 'Tick at least one channel' }, text: '' }); focusFirstError(); return } post.mutate() }}>
+          {named.length > 0 && (
+            <fieldset className="space-y-1.5" data-testid="p14-rec-post-named">
+              <legend className="text-sm text-slate-600 mb-1">Your channels <span className="text-slate-500">(Hiring Settings)</span></legend>
+              {named.map((c, i) => (
+                <label key={c.name} className="flex items-start gap-2 text-sm rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5" checked={names.includes(c.name)} onChange={() => toggleName(c.name)} data-testid={`p14-rec-post-name-${i}`} />
+                  <span className="flex-1 min-w-0">
+                    <span className="font-medium [overflow-wrap:anywhere]">{c.name}</span>
+                    {haveNamed.has(c.name.toLowerCase()) && <span className="text-xs text-emerald-700"> · posted</span>}
+                    <span className="block text-xs text-slate-500">{KIND[c.kind] || cap(c.kind)} · runs {c.run_days} day{c.run_days === 1 ? '' : 's'} from today; you get a kit with its own link and QR</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <fieldset id="post-channels" tabIndex={-1} className="space-y-1.5" {...errProps('post-channels', err.fields.channels)}>
             <legend className="text-sm text-slate-600 mb-1">Where to post it</legend>
             {(info.channels || []).map((c) => {
@@ -176,7 +201,7 @@ function EditPost({ post, onClose }) {
     save.mutate()
   }
   return (
-    <Modal title={`${CHANNELS[post.channel] || cap(post.channel)} Post`} titleId="post-edit-title" onClose={close} testid="post-edit-dialog">
+    <Modal title={`${postLabel(post)} Post`} titleId="post-edit-title" onClose={close} testid="post-edit-dialog">
       <form className="space-y-3" noValidate onSubmit={submit}>
         <div>
           <label className="label" htmlFor="pe-status">Status</label>
@@ -346,9 +371,10 @@ export default function VacancyPosts({ vacancy }) {
                 const portal = PORTALS.includes(p.channel)
                 const links = p.channel === 'agency' ? (p.meta?.links || []) : []
                 return (
-                  <tr key={p.id} data-testid="post-row" data-channel={p.channel} className="align-top">
+                  <tr key={p.id} data-testid="post-row" data-channel={p.channel} data-name={p.channel_name || undefined} className="align-top">
                     <td className="px-4 py-2">
-                      <span className="font-medium">{CHANNELS[p.channel] || cap(p.channel)}</span>
+                      <span className="font-medium [overflow-wrap:anywhere]">{postLabel(p)}</span>
+                      {p.channel_name && p.meta?.kind && <span className="block text-xs text-slate-500" data-testid="p14-rec-post-kind">{KIND[p.meta.kind] || cap(p.meta.kind)}</span>}
                       {p.posted_at && <span className="block text-xs text-slate-500">since {fmtDay(p.posted_at)}</span>}
                       {(p.runs_from || p.runs_to) && <span className="block text-xs text-slate-600" data-testid="post-run">Runs {p.runs_from ? fmtDay(p.runs_from) : 'now'} to {p.runs_to ? fmtDay(p.runs_to) : 'the closing date'}</span>}
                       {p.external_id && <span className="block text-xs text-slate-500 font-mono max-w-[14rem] truncate" dir="ltr" title={p.external_id}>id {p.external_id}</span>}
@@ -390,7 +416,7 @@ export default function VacancyPosts({ vacancy }) {
       {editing && <EditPost post={editing} onClose={() => setEditing(null)} />}
       {agencyOpen && <AgencyLinkDialog vacancyId={id} onClose={() => setAgencyOpen(false)} />}
       {closing && (
-        <ConfirmDialog title={`Close the ${CHANNELS[closing.channel] || closing.channel} post?`} confirmLabel="Close It" danger busy={close.isPending}
+        <ConfirmDialog title={`Close the ${postLabel(closing)} post?`} confirmLabel="Close It" danger busy={close.isPending}
           onConfirm={() => close.mutate(closing)} onClose={() => setClosing(null)} testid="post-close-confirm">
           <p>{PORTALS.includes(closing.channel) && closing.status === 'live' && closing.connected
             ? 'It is taken down on the portal through its API.'

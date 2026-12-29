@@ -130,6 +130,18 @@ def _req(db: Session, rid: int) -> SignRequest:
     return r
 
 
+def _of_hidden_exits(db: Session, user: Employee) -> set[int]:
+    """§80: the separation checklists of exits restricted to other HR (§78 C)."""
+    from app.services import exit_extras
+    return exit_extras.hidden_sign_requests(db, user)
+
+
+def _req_for(db: Session, rid: int, user: Employee) -> SignRequest:
+    if user.role == "admin" and rid in _of_hidden_exits(db, user):
+        raise HTTPException(404, "Request not found")
+    return _req(db, rid)
+
+
 def _signer_of(r: SignRequest, sid: int) -> SignSigner:
     s = next((x for x in r.signers if x.id == sid), None)
     if s is None:
@@ -219,6 +231,9 @@ def list_requests(request: Request, status: Optional[str] = None, kind: Optional
     if current_user.role == "admin":
         hr(request=request, current_user=current_user, db=db)          # HR with the documents permission
         base = _scoped(db, base)
+        hidden = _of_hidden_exits(db, current_user)
+        if hidden:
+            base = base.filter(SignRequest.id.notin_(hidden))
     else:
         if current_user.role != "manager":
             raise HTTPException(403, "HR and managers only")
@@ -242,8 +257,11 @@ def list_requests(request: Request, status: Optional[str] = None, kind: Optional
     rows = base.order_by(SignRequest.id.desc()).limit(limit).all()
     counts = {s: 0 for s in STATUSES}
     if current_user.role == "admin":
-        for st, n in (_scoped(db, db.query(SignRequest.status, func.count(SignRequest.id)))
-                      .group_by(SignRequest.status)):
+        cq = _scoped(db, db.query(SignRequest.status, func.count(SignRequest.id)))
+        hidden_ids = _of_hidden_exits(db, current_user)           # §80: restricted exits' checklists aren't counted
+        if hidden_ids:
+            cq = cq.filter(SignRequest.id.notin_(hidden_ids))
+        for st, n in cq.group_by(SignRequest.status):
             counts[st] = n
     return {"items": [svc.view(r) for r in rows], "counts": counts}
 
@@ -297,7 +315,7 @@ def get_request(rid: int, request: Request, db: Session = Depends(get_db),
                 current_user: Employee = Depends(get_current_user)):
     if current_user.role == "admin":
         hr(request=request, current_user=current_user, db=db)
-    r = _req(db, rid)
+    r = _req_for(db, rid, current_user)
     if current_user.role != "admin":
         team = {e for e, in db.query(Employee.id).filter(Employee.reporting_manager_id == current_user.id)}
         if current_user.role != "manager" or not any(s.employee_id in team for s in r.signers):
@@ -412,7 +430,7 @@ def resend(rid: int, sid: int, request: Request, db: Session = Depends(get_db), 
 def _open_file(db: Session, rid: int, user: Employee, request: Request) -> SignRequest:
     """Phase 5: a joiner's restricted form opens only for HR who see restricted documents."""
     from app.services import field_security, vault
-    r = _req(db, rid)
+    r = _req_for(db, rid, user)
     if r.restricted and not field_security.sees_restricted(user):
         vault.refuse_restricted(db, user, {"kind": "signed_form", "sign_request_id": r.id}, request)
     return r

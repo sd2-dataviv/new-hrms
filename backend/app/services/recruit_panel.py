@@ -56,6 +56,50 @@ recruit_texts.add({
                                     "گے: {link} انٹرویو سے پہلے اپنا درخواست فارم بھر دیں: {form}"},
 })
 
+# §80 D2: an unconfirmed candidate and an unfilled application form are reminded
+recruit_texts.add({
+    "en": {"interview_confirm_remind": "Reminder, {name}: your {round} interview for {job} is on {when}. {where} "
+                                       "Please confirm you will come: {link}",
+           "interview_form_remind": "{name}, your application form for {job} was due on {due}. Please fill it in "
+                                    "before your interview on {when}: {form}"},
+    "hi": {"interview_confirm_remind": "याद दिलाना, {name}: {job} के लिए आपका {round} इंटरव्यू {when} पर है। {where} "
+                                       "कृपया पुष्टि करें कि आप आएँगे: {link}",
+           "interview_form_remind": "{name}, {job} के लिए आपका आवेदन फ़ॉर्म {due} तक भरना था। कृपया {when} के "
+                                    "इंटरव्यू से पहले इसे भर दें: {form}"},
+    "ar": {"interview_confirm_remind": "تذكير يا {name}: مقابلة {round} لوظيفة {job} في {when}. {where} "
+                                       "يرجى تأكيد حضورك: {link}",
+           "interview_form_remind": "{name}، كان موعد تعبئة نموذج الطلب لوظيفة {job} في {due}. يرجى تعبئته قبل "
+                                    "مقابلتك في {when}: {form}"},
+    "mr": {"interview_confirm_remind": "आठवण, {name}: {job} साठी तुमची {round} मुलाखत {when} ला आहे. {where} "
+                                       "तुम्ही येणार आहात याची कृपया खात्री करा: {link}",
+           "interview_form_remind": "{name}, {job} साठीचा तुमचा अर्ज फॉर्म {due} पर्यंत भरायचा होता. {when} च्या "
+                                    "मुलाखतीपूर्वी कृपया तो भरा: {form}"},
+    "ta": {"interview_confirm_remind": "நினைவூட்டல், {name}: {job} வேலைக்கான உங்கள் {round} நேர்காணல் {when} அன்று. "
+                                       "{where} நீங்கள் வருவதை உறுதிசெய்யுங்கள்: {link}",
+           "interview_form_remind": "{name}, {job} வேலைக்கான உங்கள் விண்ணப்பப் படிவத்தை {due} அன்றுக்குள் நிரப்ப "
+                                    "வேண்டும். {when} நேர்காணலுக்கு முன் அதை நிரப்புங்கள்: {form}"},
+    "te": {"interview_confirm_remind": "గుర్తు చేస్తున్నాం, {name}: {job} కోసం మీ {round} ఇంటర్వ్యూ {when}కి ఉంది. "
+                                       "{where} మీరు వస్తున్నారని నిర్ధారించండి: {link}",
+           "interview_form_remind": "{name}, {job} కోసం మీ దరఖాస్తు ఫారం {due} నాటికి నింపాల్సి ఉంది. {when} "
+                                    "ఇంటర్వ్యూకి ముందు దాన్ని నింపండి: {form}"},
+    "kn": {"interview_confirm_remind": "ನೆನಪಿಸುತ್ತಿದ್ದೇವೆ, {name}: {job} ಗಾಗಿ ನಿಮ್ಮ {round} ಸಂದರ್ಶನ {when} ರಂದು ಇದೆ. "
+                                       "{where} ನೀವು ಬರುತ್ತೀರಿ ಎಂದು ದೃಢೀಕರಿಸಿ: {link}",
+           "interview_form_remind": "{name}, {job} ಗಾಗಿ ನಿಮ್ಮ ಅರ್ಜಿ ನಮೂನೆಯನ್ನು {due} ರೊಳಗೆ ತುಂಬಬೇಕಿತ್ತು. {when} "
+                                    "ಸಂದರ್ಶನಕ್ಕೆ ಮೊದಲು ಅದನ್ನು ತುಂಬಿ: {form}"},
+    "bn": {"interview_confirm_remind": "মনে করিয়ে দিচ্ছি, {name}: {job}-এর জন্য আপনার {round} ইন্টারভিউ {when}-এ। "
+                                       "{where} আপনি আসছেন তা নিশ্চিত করুন: {link}",
+           "interview_form_remind": "{name}, {job}-এর জন্য আপনার আবেদন ফর্মটি {due}-এর মধ্যে পূরণ করার কথা ছিল। "
+                                    "{when}-এর ইন্টারভিউয়ের আগে এটি পূরণ করুন: {form}"},
+    "ml": {"interview_confirm_remind": "ഓർമ്മപ്പെടുത്തൽ, {name}: {job} ജോലിക്കുള്ള നിങ്ങളുടെ {round} ഇന്റർവ്യൂ {when}-ന് "
+                                       "ആണ്. {where} നിങ്ങൾ വരുമെന്ന് ഉറപ്പാക്കുക: {link}",
+           "interview_form_remind": "{name}, {job} ജോലിക്കുള്ള നിങ്ങളുടെ അപേക്ഷാ ഫോം {due}-നകം "
+                                    "പൂരിപ്പിക്കേണ്ടതായിരുന്നു. {when}-ലെ ഇന്റർവ്യൂവിന് മുമ്പ് അത് പൂരിപ്പിക്കുക: {form}"},
+    "ur": {"interview_confirm_remind": "یاد دہانی، {name}: {job} کے لیے آپ کا {round} انٹرویو {when} کو ہے۔ {where} "
+                                       "براہ کرم تصدیق کریں کہ آپ آئیں گے: {link}",
+           "interview_form_remind": "{name}، {job} کے لیے آپ کا درخواست فارم {due} تک بھرنا تھا۔ براہ کرم {when} "
+                                    "کے انٹرویو سے پہلے اسے بھر دیں: {form}"},
+})
+
 
 def notice(db: Session) -> timedelta:
     return timedelta(hours=int(rc.settings_of(db)["booking_notice_hours"] or 0))
@@ -193,6 +237,124 @@ def confirm(db: Session, app: Application) -> Interview:
     db.commit()
     return iv
 
+
+# ─────────────────────────────────────────────── §80 D2: the follow-ups
+
+def _due(iv: Interview, days: int) -> datetime | None:
+    """N days before the interview; booked later than that, halfway between the booking and the interview."""
+    if not days or iv.starts_at is None:
+        return None
+    due = iv.starts_at - timedelta(days=days)
+    made = iv.created_at or due
+    return due if due >= made else made + (iv.starts_at - made) / 2
+
+
+def reply_by(db: Session, iv: Interview) -> datetime | None:
+    return _due(iv, int(rc.settings_of(db)["panel_confirm_days"] or 0))
+
+
+def form_due(db: Session, iv: Interview) -> datetime | None:
+    days = int(rc.settings_of(db)["form_due_days"] or 0)
+    if not days or iv.starts_at is None:
+        return None
+    return min((iv.created_at or iv.starts_at) + timedelta(days=days), iv.starts_at)
+
+
+def not_confirmed(db: Session, iv: Interview, now: datetime | None = None) -> list[int]:
+    """Panel members with no reply once their reply-by time has passed."""
+    due = reply_by(db, iv)
+    now = now or datetime.utcnow()
+    if due is None or now < due or iv.status != "scheduled":
+        return []
+    replied = {int(k) for k in (iv.panel_replies or {})}
+    return [i for i in _panel(iv) if i not in replied]
+
+
+def follow_view(db: Session, iv: Interview, now: datetime | None = None) -> dict:
+    """What the schedule shows: the panel's reply-by, who has not confirmed, the form's due time."""
+    now = now or datetime.utcnow()
+    due, fdue = reply_by(db, iv), form_due(db, iv)
+    app = iv.application
+    return {"panel_reply_by": _ri().iso(due), "not_confirmed": not_confirmed(db, iv, now),
+            "form_due_at": _ri().iso(fdue),
+            "form_overdue": bool(fdue and now >= fdue and app is not None and app.form_submitted_at is None
+                                 and iv.status == "scheduled")}
+
+
+def _hr_of(iv: Interview) -> set[int]:
+    v = iv.application.vacancy
+    return {v.recruiter_id or v.created_by} - {None}
+
+
+def follow_ups(db: Session, now: datetime | None = None) -> dict:
+    """In the 10-minute hiring job, once each per interview time: the panel members who have not replied (and HR),
+    the candidate who has not confirmed, the candidate whose application form is overdue."""
+    from app.services import notification_service
+    ri = _ri()
+    now = now or datetime.utcnow()
+    cfg = rc.settings_of(db)
+    out = {"panel_reminders": 0, "confirm_reminders": 0, "form_reminders": 0}
+    if not any(int(cfg[k] or 0) for k in ("panel_confirm_days", "candidate_confirm_days", "form_due_days")):
+        return out
+    rows = (db.query(Interview).execution_options(skip_scope=True)
+            .filter(Interview.status == "scheduled", Interview.starts_at > now).order_by(Interview.starts_at).all())
+    for iv in rows:
+        app = iv.application
+        if app is None or app.stage in ri.CLOSED:
+            continue
+        rem = dict(iv.reminders or {})
+        when, hhmm = _when(db, iv)
+        a, v = app.applicant, app.vacancy
+        late = not_confirmed(db, iv, now) if "panel" not in rem else []
+        if late:
+            rem["panel"] = now.isoformat()
+            due = reply_by(db, iv)
+            for pid in late:
+                notification_service.notify(db, pid, f"Please confirm: interview {when} {hhmm}",
+                                            f"{iv.round_name} with {a.name} for {v.title} ({v.code}). Say whether "
+                                            "you can come.", category="hiring", link=f"/my-interviews/{iv.id}",
+                                            commit=False)
+            names = ", ".join(sorted(ri.names_of(db, late).values())) or "A panel member"
+            for pid in _hr_of(iv):
+                notification_service.notify(db, pid, f"Panel not confirmed: {a.name}, {when} {hhmm}",
+                                            f"{names} did not reply by {due:%d %b %H:%M} UTC for the {iv.round_name} "
+                                            "interview.", category="hiring", link=f"/hiring/interviews/{iv.id}",
+                                            commit=False)
+            log_action(db, "interview_panel_reminded", None, {"panel": late}, resource_type="interview",
+                       resource_id=iv.id)
+            out["panel_reminders"] += len(late)
+        reachable = not a.erased_at and bool(a.phone or a.email)
+        lang, tz = a.language or "en", ri.vacancy_tz(db, v)
+        their_when = ri.label(ri.to_local(iv.starts_at, tz), lang)
+        cdue = _due(iv, int(cfg["candidate_confirm_days"] or 0))
+        if reachable and cdue and now >= cdue and iv.confirmed_at is None and "confirm" not in rem:
+            rem["confirm"] = now.isoformat()
+            if iv.starts_at - now <= ri.DAY:
+                rem.setdefault("day", "merged")                  # one message instead of two the day before
+            iv.reminders = rem
+            db.commit()
+            r = {**next(iter(ri.rounds_of(v)[iv.round_no - 1:iv.round_no]), {}), "name": iv.round_name}
+            link = rc.public_url(f"/interview/{rc.new_link(db, a, 'book', application=app, days=30)}")
+            db.commit()
+            rc.tell(db, a, recruit_texts.t(lang, "interview_confirm_remind", name=(a.name or "").split(" ")[0],
+                                           round=ri.round_name(r, lang), job=ri.job_title(v, lang), when=their_when,
+                                           where=ri._where(iv, lang), link=link).strip(), application=app)
+            out["confirm_reminders"] += 1
+        fdue = form_due(db, iv)
+        if reachable and fdue and now >= fdue and app.form_submitted_at is None and "form" not in rem:
+            rem["form"] = now.isoformat()
+            iv.reminders = rem
+            db.commit()
+            form = rc.public_url(f"/interview-form/{rc.new_link(db, a, 'form', application=app, days=30)}")
+            db.commit()
+            rc.tell(db, a, recruit_texts.t(lang, "interview_form_remind", name=(a.name or "").split(" ")[0],
+                                           job=ri.job_title(v, lang), due=ri.label(ri.to_local(fdue, tz), lang),
+                                           when=their_when, form=form), application=app)
+            out["form_reminders"] += 1
+        if rem != (iv.reminders or {}):
+            iv.reminders = rem
+        db.commit()
+    return out
 
 FORM_LISTS = {"education": ("degree", "institute", "year"), "employers": ("name", "title", "from", "to"),
               "references": ("name", "relation", "phone")}
@@ -358,8 +520,9 @@ def sheet_view(db: Session, iv: Interview, user: Employee) -> dict:
             "vacancy": {"id": iv.application.vacancy.id, "code": iv.application.vacancy.code,
                         "title": iv.application.vacancy.title},
             "traits": sh.traits, "ratings": sh.ratings or [], "total": sh.total, "max_total": sh.max_total,
-            "band": sh.band, "bands": rc.rating_sheet(db)["bands"], "comments": sh.comments,
-            "recommendation": sh.recommendation, "signatures": sh.signatures or [], "status": sh.status,
+            "band": sh.band, "bands": rc.sheet_bands(db, sh.traits), "comments": sh.comments,
+            "recommendation": sh.recommendation, "recommendations": list(rc.hire_choices(db)),
+            "signatures": sh.signatures or [], "status": sh.status,
             "version": sh.version, "panel": [{"id": i, "name": names.get(i), "signed": i in signed} for i in panel],
             "can_edit": (user.id in panel or user.role == "admin") and sh.status != "final" and started
                         and iv.status != "cancelled" and bool(panel),
@@ -383,7 +546,6 @@ def _check_open(iv: Interview, sh: PanelSheet | None, version: int | None) -> No
 
 def save_sheet(db: Session, iv: Interview, user: Employee, *, ratings: list[dict], comments: str | None,
                recommendation: str | None, version: int | None) -> PanelSheet:
-    ri = _ri()
     if not is_joint(iv):
         raise HTTPException(409, "This round uses individual scorecards")
     if user.id not in _panel(iv) and user.role != "admin":
@@ -404,8 +566,9 @@ def save_sheet(db: Session, iv: Interview, user: Employee, *, ratings: list[dict
         if score is not None and (not isinstance(score, int) or isinstance(score, bool) or not 1 <= score <= 5):
             raise HTTPException(422, [{"loc": ["body", "ratings", i, "score"], "msg": "1 to 5", "type": "value_error"}])
         clean.append({"trait": key, "score": score, "note": " ".join(str(r.get("note") or "").split())[:500] or None})
-    if recommendation is not None and recommendation not in ri.RECOMMENDATIONS:
-        raise HTTPException(422, [{"loc": ["body", "recommendation"], "msg": ", ".join(ri.RECOMMENDATIONS),
+    choices = rc.hire_choices(db)                                         # §80 D3: yes / no, or the four levels
+    if recommendation is not None and recommendation not in choices:
+        raise HTTPException(422, [{"loc": ["body", "recommendation"], "msg": ", ".join(choices),
                                    "type": "value_error"}])
     before = None if made else _content_sha(sh)
     order = {t["key"]: n for n, t in enumerate(sh.traits)}
@@ -414,7 +577,7 @@ def save_sheet(db: Session, iv: Interview, user: Employee, *, ratings: list[dict
     sh.recommendation = recommendation
     scores = [c["score"] for c in sh.ratings if c["score"]]
     sh.total = sum(scores) if scores else None
-    sh.band = _band(rc.rating_sheet(db)["bands"], sh.total) if _complete(sh) else None
+    sh.band = _band(rc.sheet_bands(db, sh.traits), sh.total) if _complete(sh) else None
     if before is not None and before != _content_sha(sh) and sh.signatures:
         log_action(db, "panel_sheet_unsigned", user.id, {"cleared": [s["id"] for s in sh.signatures]},
                    resource_type="interview", resource_id=iv.id)

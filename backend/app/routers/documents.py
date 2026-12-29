@@ -34,9 +34,11 @@ PAY_DOC_TYPES = frozenset({"payslip", "appraisal_letter", "promotion_letter", "s
                            "offer_letter", "appointment_letter", "internship_offer",
                            "employment_verification_letter",
                            "retirement_statement", "leaving_tax_statement",        # §77
-                           "p45", "nis_contribution_letter", "p24_certificate"})   # §79
-# §77: kept for HR to file (the notice to the labour office), never released to the person
-HR_ONLY_TYPES = frozenset({"labour_office_notice"})
+                           "p45", "nis_contribution_letter", "p24_certificate",    # §79
+                           "pension_exit_notice"})                                 # §80: the contributions
+# §77: kept for HR to file (the notice to the labour office), never released to the person; §80: the pension
+# administrator's notice and the fixed asset notice for Finance
+HR_ONLY_TYPES = frozenset({"labour_office_notice", "pension_exit_notice", "fixed_asset_notice"})
 
 
 def _is_pay_doc(db: Session, doc) -> bool:
@@ -638,7 +640,8 @@ def publish_document(
     if doc.status != "draft":                               # archived = a newer version replaced it
         raise HTTPException(status_code=409, detail=f"This document is already {doc.status}: only a draft is published")
     if doc.document_type in HR_ONLY_TYPES:
-        raise HTTPException(status_code=409, detail="This notice is for the labour office: HR files it, it is not published")
+        raise HTTPException(status_code=409, detail="HR files or sends this notice (the labour office, the pension "
+                                                    "administrator, Finance): it is not published")
     _pay_doc_guard(doc, current_user, db, request)
 
     doc.status = "published"

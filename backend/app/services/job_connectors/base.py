@@ -47,9 +47,9 @@ def qr_png(text: str) -> str | None:
         return None
 
 
-def kit(job: dict, channel: str) -> dict:
+def kit(job: dict, channel: str, src: str | None = None) -> dict:
     """What HR pastes on a portal by hand: the text per language, the tracked link, a QR."""
-    link = job["apply_url"] + ("&" if "?" in job["apply_url"] else "?") + f"src={channel}"
+    link = job["apply_url"] + ("&" if "?" in job["apply_url"] else "?") + f"src={src or channel}"
     texts = []
     for lang, t in job["texts"].items():
         share = f"{t['title']} — {job.get('site') or ''}".strip(" —")

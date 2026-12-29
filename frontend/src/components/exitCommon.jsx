@@ -23,6 +23,13 @@ export const DEFAULT_EXIT_LABELS = {
     retirement: 'Retirement', other: 'Other',
   },
   ratings: { manager: 'My manager', pay: 'Pay', growth: 'Growth', workload: 'Workload', culture: 'Culture' },
+  // §80: the pension administrator's member-exit types; how an absence was confirmed
+  member_exit_types: {
+    resignation: 'Termination: resignation', redundancy: 'Termination: redundancy', dismissal: 'Termination: dismissal',
+    death: 'Termination: death', retirement_early: 'Retirement: early', retirement_normal: 'Retirement: normal',
+    retirement_late: 'Retirement: late', retirement_disability: 'Retirement: disability', transfer: 'Transfer',
+  },
+  confirm_how: { phone: 'Phone call', email: 'E-mail', in_person: 'In person', message: 'Message (WhatsApp or SMS)', letter: 'Letter', other: 'Other' },
 }
 export const RATING_KEYS = ['manager', 'pay', 'growth', 'workload', 'culture']
 export const OPEN_STATUSES = ['requested', 'acknowledged', 'approved']
@@ -41,6 +48,11 @@ export const EXIT_LETTERS = [
   // §79 Jamaica: the P45 in place of the leaving tax statement; a retiree's NIS contributions
   ['p45', 'p45', 'P45'],
   ['nis_contributions', 'nis_contribution_letter', 'NIS contribution letter'],
+  // §80: the pension and fixed asset notices are HR's to send; the counselling and the signed checklist are theirs
+  ['pension_notice', 'pension_exit_notice', 'Pension exit notice', true],
+  ['fixed_asset_notice', 'fixed_asset_notice', 'Fixed asset transfer notice', true],
+  ['counselling', 'counselling_information', 'Counselling and support information'],
+  ['separation_checklist', 'separation_checklist', 'Signed separation checklist'],
 ]
 
 // 69: the exit meeting is in the person's site time (no zone), shown as written

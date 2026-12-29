@@ -353,7 +353,8 @@ def hr_send_link(cid: int, request: Request, fresh: bool = False, db: Session = 
                  current_user: Employee = Depends(require_admin)):
     c = _cand(db, cid)
     out = svc.send_link(db, c, _base(request), fresh=fresh)
-    log_action(db, "preboarding_link_sent", current_user.id, {"candidate": c.name, "message": out["message"]},
+    log_action(db, "preboarding_link_sent", current_user.id, {"candidate": c.name, "message": out["message"],
+                                                              "email": out.get("email")},
                request=request, resource_type="candidate", resource_id=c.id)
     return out
 

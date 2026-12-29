@@ -529,6 +529,7 @@ def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str,
     add("notifications", "app.models.notification", "Notification")
     add("field_visits", "app.models.field", "FieldVisit")            # 34 I1
     add("location_points", "app.models.field", "LocationPoint")
+    add("disclosure_answers", "app.models.disclosure", "DisclosureAnswer")      # §80 D7: their own answers
     from app.services import discipline                     # 43 B: as the person sees them, once told
     extra["discipline_cases"] = discipline.told(db, user)
     data["requests.json"] = extra

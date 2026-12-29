@@ -10,7 +10,7 @@ import EmptyState from '../../components/EmptyState'
 import { blobError } from '../../components/expenseCommon'
 import { FieldError } from '../../components/journeyCommon'
 import { invalidProps } from '../../services/validate'
-import { CHANNELS, cap, money, useVacancyList } from '../../components/hiringCommon'
+import { cap, channelLabel, money, useVacancyList } from '../../components/hiringCommon'
 import { plural } from '../../services/plural'
 import { useEntities } from './channelsCommon'
 import { fmtDay } from '../../components/journeyCommon'
@@ -242,7 +242,7 @@ export default function Reports() {
                 <details>
                   <summary className="cursor-pointer text-sm text-brand-700">Each person ({d.rows.length})</summary>
                   <div className="mt-2">
-                    <Table min={520} rows={d.rows} cols={[vacancyCol, { key: 'source', label: 'Source', render: (r) => CHANNELS[r.source] || cap(r.source) },
+                    <Table min={520} rows={d.rows} cols={[vacancyCol, { key: 'source', label: 'Source', render: (r) => channelLabel(r.source) },
                       { key: 'days_to_select', label: 'Days to Select', num: true }, { key: 'days_to_join', label: 'Days to Join', num: true }]} />
                   </div>
                 </details>
@@ -277,7 +277,7 @@ export default function Reports() {
       <Section name="sources" title="Sources" note="Where applicants came from and how far they got." params={params} enabled={on}>
         {(d) => (
           <Table rows={d.rows} cols={[
-            { key: 'source', label: 'Source', render: (r) => CHANNELS[r.source] || cap(r.source) },
+            { key: 'source', label: 'Source', render: (r) => channelLabel(r.source) },
             { key: 'applicants', label: 'Applicants', num: true }, { key: 'screened', label: 'Screened', num: true },
             { key: 'interviewed', label: 'Interviewed', num: true }, { key: 'selected', label: 'Selected', num: true },
             { key: 'joined', label: 'Joined', num: true }, { key: 'join_rate', label: 'Join Rate', num: true, render: (r) => pct(r.join_rate) },

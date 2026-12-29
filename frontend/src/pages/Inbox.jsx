@@ -53,6 +53,7 @@ const HELP = 'help'
 const POLICY = 'policy'
 const OKR_KINDS = ['okr_checkin', 'feedback_request', 'one_on_one']          // Phase 15 C: they open their page
 const LINK_KINDS = ['jd_proposal', 'privacy_request']          // §77: no actions here, they open their page
+LINK_KINDS.push('disclosure', 'disclosure_overdue')            // §80 D7: a disclosure to fill; HR: a round overdue
 const isReminder = (kind) => !ACTIONABLE.includes(kind) && kind !== TASK && kind !== EXIT && kind !== HELP && kind !== POLICY && !isProbation(kind) && !OKR_KINDS.includes(kind) && !LINK_KINDS.includes(kind) && kind !== 'pay_revision' && kind !== 'survey' && kind !== 'course' && kind !== 'feed_report' && kind !== 'award_nomination' && kind !== 'letter_sign'
 const KIND_TONE = {
   leave: 'bg-sky-50 text-sky-700', overtime: 'bg-orange-50 text-orange-700', correction: 'bg-violet-50 text-violet-700',
@@ -70,6 +71,7 @@ const KIND_TONE = {
   advert: 'bg-amber-50 text-amber-800', shortlist: 'bg-emerald-50 text-emerald-700',
   supplies_request: 'bg-lime-50 text-lime-800', supplies_issue: 'bg-lime-50 text-lime-800', supplies_order: 'bg-lime-50 text-lime-800', supplies_adjustment: 'bg-lime-50 text-lime-800',   // 76
   jd_proposal: 'bg-brand-50 text-brand-700', privacy_request: 'bg-amber-50 text-amber-800',   // §77
+  disclosure: 'bg-teal-50 text-teal-800', disclosure_overdue: 'bg-amber-50 text-amber-800',   // §80 D7
 }
 const KIND_LABEL = {
   leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access Request', journey_task: 'Task',
@@ -82,12 +84,14 @@ const KIND_LABEL = {
   incentive_run: 'Incentive', incentive_line: 'Incentive', incentive_returned: 'Incentive', payroll_sent: 'Payroll',   // Phase 7
   supplies_request: 'Supplies', supplies_issue: 'Supplies', supplies_order: 'Supplies', supplies_adjustment: 'Supplies',   // 76
   jd_proposal: 'JD Template Change', privacy_request: 'Privacy Request',   // §77
+  disclosure: 'Disclosure', disclosure_overdue: 'Disclosures overdue',   // §80 D7
 }
 // The chip in the reader's language (KIND_LABEL stays English: the server's titles start with it)
 const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review',
   payroll_check: 'payroll_draft', payroll_check_returned: 'payroll_draft',
   supplies_request: 'supplies', supplies_issue: 'supplies', supplies_order: 'supplies', supplies_adjustment: 'supplies',
-  incentive_run: 'incentive', incentive_line: 'incentive', incentive_returned: 'incentive', payroll_sent: 'payroll_draft' }
+  incentive_run: 'incentive', incentive_line: 'incentive', incentive_returned: 'incentive', payroll_sent: 'payroll_draft',
+  disclosure_overdue: 'disclosure' }
 const kindLabel = (t, kind) => (KIND_LABEL[kind] ? t(`inbox.k.${KIND_ALIAS[kind] || kind}`) : kind)
 
 const keyOf = (item) => `${item.kind}-${item.id}`

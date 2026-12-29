@@ -10625,3 +10625,50 @@ confirm; nothing changes for Indian or Gulf companies.
 - **Left open (client's adviser):** cumulative PAYE and the previous employer's P45; age rules over 65; the 10-year
   vacation figure; overtime rates; the weekend substitution of holidays; the redundancy 10th-year boundary and wage
   base; TAJ upload formats; the banks' own file specifications; weekly or fortnightly pay (its own phase).
+
+## 80. Phase 14: the SOP details left after phase 13: as built (2026-12-29)
+
+Plan and checks: `docs/plans/2026-12-29-p14-sop-details.md`; requirement `docs/requirements/sop-details-after-p12.md`
+(D1-D16, 17 criteria) plus D0 and D17 found while planning. Owner, 2026-12-29: "We need to build all the
+requirements mentioned in the 4 shared PDF files"; "commit and push and start building phase 14". Built on
+`feat/sop-details-p14`, stacked on §79 (`096ec0a`); alembic `70edb1219965` after `a43aaf4edc5b`. Other companies keep
+today's behaviour except the rating sheet's default (D0, the SOP's own list) and the new default exit steps.
+- **Recruitment:** the rating sheet's default is the SOP's 12 traits and bands (sheets started or signed keep theirs;
+  a saved list wins); named posting channels (Hiring Settings; newspaper, job board, intranet, other; a run in days,
+  7 for the SOP; several per vacancy, each with its own tracked link; campaign and source reports count them by name);
+  interview follow-ups (the panel's reply-by time, 2 days before, with a reminder and "Not Confirmed"; the candidate,
+  1 day before; the application form due the next day; scheduling inside the notice warns and needs a reason,
+  logged); "Would you hire?" as yes / no or four levels; the regret-letter signatory with their own saved signature
+  (someone in HR); Record the Call on a selected application.
+- **Onboarding:** the join link also goes by e-mail (the joining date and the documents still owed, in the joiner's
+  language); yearly disclosures (forms with yes / no, text and table questions, templates for related-party and
+  connected-party disclosures, audiences everyone / grade level and above / named people, on joining, yearly on a
+  date or the first business day of a month, Ask Now; My Space → Disclosures in 10 languages with reminders; answers
+  final once sent; HR sees rounds and answers only with the new Disclosures area; 7-year retention; My Data);
+  grade levels (Pay Grades → Level; journey steps "Grade Level and Above"); Parking pass and Workspace asset categories.
+- **Pay:** a Cash Shortage deduction kind (monthly, the inputs sheet, the F&F; a note is needed).
+- **Offboarding:** the pension administrator's exit notice (member-exit type from the kind, plan and policy numbers,
+  HR-only) and a "statement received" step due 5 working days later; the exit interview form HR sets (the SOP's six
+  sections built in; saved interviews keep their form); the separation checklist the person signs by e-sign (filed
+  to the case and their documents); the SOP's items as default exit steps (access cards, credit card and tokens, toll
+  pass, badge, parking pass, keys, vehicle, uniforms, health card kept or destroyed, home security and tracking);
+  a redundancy's two meetings (the manager's, then HR's, with e-mailed invites) and the counselling information shared
+  on approval; an absence alert needs the manager's and the next of kin's confirmation before the exit starts; final
+  documents by e-mail; a death's all-staff notice e-mailed when shown; a death's F&F split among the nominees by share
+  (Compliance's F&F card lists the split); the fixed asset notice for Finance. Restricted exits (§78) keep all of it
+  to the named HR, the Agreements list and counts included.
+- **Found while testing:** the inputs sheet wrote values under the wrong deduction column once Cash Shortage was added
+  (fixed); four new specs waited on the save or on a hidden radio (fixed in the specs).
+- **Checks:** unit 3317 passed, 37 skipped; 4 failed in the full run: `test_monthly_inputs` (fixed, its file then 16
+  passed), `test_leave_register_43a` and `test_rehire` (the year-end date trap, same on `main`),
+  `test_sweep_leaves::test_l33_a_stale_edit_gets_412` (the known flaky one; passes alone). PostgreSQL:
+  `test_p14_pg.py` 5 passed (old exit templates get the steps once; down and up). Vite build (main script 1,042,337
+  bytes), i18n, contrast, app map (96 pages). E2E on a fresh 5205 stack: the three `p14_*` specs 16 desktop + 1 phone,
+  with 21 related older specs: 115 passed, `hiring.spec.js:297` (agency link, a fresh-stack data failure) and
+  `compliance.spec.js:84` (a changed message, fixed and passed again with `payroll_run`); screens at 1440 and 390 px.
+- **Left open:** a regret-letter signatory outside HR (an SVP) can't save a signature today; redundancy meetings are
+  e-mailed invites, not in the calendar feed; the exit kind's name on My Exit stays English (as on `main`); the SOP
+  form's questions stay English (the screen is translated). Setup on the client's company: advert approval, a 48-hour
+  interview notice, "Would you hire?" yes / no, the Sunday Gleaner and caribbeanjobs.com channels, the regret
+  signatory, probation 90 days with a 14-day reminder, the onboarding hand-offs by grade level, the payroll new-hire
+  check, the disclosure forms, the SOP exit interview form and the counselling text.

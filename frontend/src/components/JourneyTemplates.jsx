@@ -38,7 +38,7 @@ const blankItem = () => ({ item: '', quantity: '1', size: '' })
 const blankStep = () => ({
   _k: nextKey(), title: '', owner: 'hr', offset_days: '0', type: 'checklist', required: true, help: '',
   items: [blankItem()], message: '', text: '', url: '', fields: [], document_type: '', course_id: '', due_days: '7', exit_kinds: [],
-  grade_ids: [], contact_name: '', contact_email: '', category_id: '', systems: '', devices: '', hd_note: '',
+  grade_ids: [], min_level: '', contact_name: '', contact_email: '', category_id: '', systems: '', devices: '', hd_note: '',
   time: '10:00', minutes: '30', place: '', host_id: '',
 })
 const toStep = (s) => ({
@@ -50,6 +50,7 @@ const toStep = (s) => ({
   course_id: s.config?.course_id ? String(s.config.course_id) : '', due_days: String(s.config?.due_days ?? 7),
   exit_kinds: s.config?.exit_kinds || [],
   grade_ids: (s.config?.grade_ids || []).map(String),
+  min_level: s.config?.min_level != null ? String(s.config.min_level) : '',
   contact_name: s.config?.contact?.name || '', contact_email: s.config?.contact?.email || '',
   category_id: s.config?.category_id ? String(s.config.category_id) : '',
   systems: (s.config?.systems || []).join(', '), devices: (s.config?.devices || []).join(', '), hd_note: s.config?.note || '',
@@ -137,6 +138,7 @@ function toBody(form, isNew) {
       config: {
         ...stepConfig(s), ...(form.kind === 'exit' && s.exit_kinds.length ? { exit_kinds: s.exit_kinds } : {}),
         ...(s.grade_ids.length ? { grade_ids: s.grade_ids.map(Number) } : {}),
+        ...(s.min_level !== '' ? { min_level: Number(s.min_level) } : {}),
         ...(s.owner === 'vendor' && s.contact_email.trim() ? { contact: { name: s.contact_name.trim(), email: s.contact_email.trim() } } : {}),
       },
     })),
@@ -313,7 +315,7 @@ function MeetingStep({ s, i, set, errors, people }) {
 // Which server error keys show next to an input; the rest go in the box at the bottom
 const SHOWN = /^(name|kind|description|is_active|steps|documents)$|^conditions(\.|$)|^steps\.\d+(\.|$)|^documents\.\d+(\.|$)/
 // A step's settings errors shown at their own input (the rest in the step's error line)
-const OWN_CONFIG = /\.config\.(time|minutes|place|host_id|category_id|systems|devices|grade_ids|contact)(\.|$)/
+const OWN_CONFIG = /\.config\.(time|minutes|place|host_id|category_id|systems|devices|grade_ids|min_level|contact)(\.|$)/
 
 export function conditionChips(conditions, { labels, sites = [], entities = [], grades = [] }) {
   return Object.entries(conditions || {}).filter(([, v]) => !(v === null || v === '' || (Array.isArray(v) && !v.length))).map(([k, v]) => {
@@ -327,6 +329,14 @@ export function conditionChips(conditions, { labels, sites = [], entities = [], 
 }
 
 // Grades to tick: the active ones, and any switched off since that a rule still names
+// §80: "this level and above", from the grades' levels (their names beside each)
+const levelOptions = (grades, picked = '') => {
+  const by = new Map()
+  for (const g of grades) if (g.level != null) by.set(g.level, [...(by.get(g.level) || []), g.name])
+  const out = [...by.entries()].sort((a, b) => a[0] - b[0]).map(([lv, names]) => [String(lv), `Level ${lv} (${names.join(', ')}) and above`])
+  if (picked !== '' && !by.has(Number(picked))) out.push([picked, `Level ${picked} and above`])
+  return out
+}
 const gradeOptions = (grades, picked = []) => [
   ...grades.map((g) => [String(g.id), g.name]),
   ...picked.filter((x) => !grades.some((g) => String(g.id) === x)).map((x) => [x, `Grade ${x} (switched off)`]),
@@ -426,7 +436,7 @@ function PersonPreview({ templateId }) {
                   {s.title}
                   {s.applies === false
                     ? <span className="ms-2 text-xs text-amber-700" data-testid={`tpl-preview-skip-${i}`}>(not for their grade: left out)</span>
-                    : s.config?.grade_ids?.length > 0 && <span className="ms-2 text-xs text-slate-500">(for their grade)</span>}
+                    : (s.config?.grade_ids?.length > 0 || s.config?.min_level != null) && <span className="ms-2 text-xs text-slate-500">(for their grade)</span>}
                 </span>
                 <span className={`text-xs ${s.assignee || s.owner === 'vendor' ? 'text-slate-600' : 'text-amber-700'}`}>
                   {s.assignee?.name || (s.owner === 'vendor' ? 'By e-mail link' : 'HR queue')}
@@ -562,6 +572,19 @@ function StepCard({ step: s, i, count, kind, labels, owners, roleOwners, types, 
           <FieldError id={`st-grade_ids-${i}-error`} text={cfgErr('grade_ids')} />
         </div>
       )}
+
+      {(grades.some((g) => g.level != null) || s.min_level !== '') ? (
+        <div className="sm:max-w-md">
+          <label className="label" htmlFor={`st-min_level-${i}`}>Grade Level and Above <span className="font-normal text-slate-400">(optional)</span></label>
+          <select id={`st-min_level-${i}`} className="input min-h-11 sm:min-h-0" value={s.min_level} onChange={(e) => set({ min_level: e.target.value })}
+            data-testid={`p14-onb-st-min-level-${i}`} {...errProps(`st-min_level-${i}`, cfgErr('min_level'))}>
+            <option value="">Any level</option>
+            {levelOptions(grades, s.min_level).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          {s.min_level !== '' && <p className="text-xs text-slate-500 mt-1">Only people whose grade has this level or higher get this step; no grade or no level: left out.</p>}
+          <FieldError id={`st-min_level-${i}-error`} text={cfgErr('min_level')} />
+        </div>
+      ) : null}
 
       {s.owner === 'vendor' && (
         <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid={`st-vendor-${i}`}>
@@ -1017,6 +1040,11 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, pe
         {meta.query.isSuccess && !grades.length && (
           <p className="text-xs text-slate-500" data-testid="tpl-no-grades">
             For steps only some grades get (a company card, a vehicle), add the grades under <Link to="/pay-grades" className="underline">Pay Grades</Link> first.
+          </p>
+        )}
+        {meta.query.isSuccess && grades.length > 0 && !grades.some((g) => g.level != null) && (
+          <p className="text-xs text-slate-500" data-testid="p14-onb-tpl-no-levels">
+            For a step from a level up (e.g. AVP and above), give the grades a level under <Link to="/pay-grades" className="underline">Pay Grades</Link>.
           </p>
         )}
         <ol className="space-y-3">

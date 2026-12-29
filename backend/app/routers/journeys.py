@@ -73,6 +73,11 @@ class StepIn(BaseModel):
         from app.models.exit import KINDS as EXIT_KINDS
         kinds = [k for k in (c.get("exit_kinds") or []) if k in EXIT_KINDS]      # 69: an exit step for some kinds
         grades = _ints(c.get("grade_ids"), "Only for grades")                    # Phase 5: a step for some grades
+        floor = c.get("min_level")                                               # §80: a grade level and above
+        if floor in ("", None):
+            floor = None
+        elif isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= 99:
+            raise ValueError("Grade level and above: a level from 0 to 99")
         contact = _contact(c.get("contact")) if self.owner == "vendor" else None
         if self.owner == "vendor" and self.type != "checklist":
             raise ValueError("An outside vendor's step is a tick-box step (they mark it done from a link)")
@@ -142,6 +147,8 @@ class StepIn(BaseModel):
             self.config = {**self.config, "exit_kinds": list(dict.fromkeys(kinds))}
         if grades:
             self.config = {**self.config, "grade_ids": grades}
+        if floor is not None:
+            self.config = {**self.config, "min_level": floor}
         if contact:
             self.config = {**self.config, "contact": contact}
         return self
@@ -382,7 +389,8 @@ def meta(db: Session = Depends(get_db), current_user: Employee = Depends(get_cur
            "conditions": list(CONDITION_KEYS), "letters": list(LETTERS), "labels": LABELS}
     if current_user.role == "admin":                         # Phase 5: grade names for rules (no pay bands)
         from app.models.job import PayGrade
-        out["grades"] = [{"id": g.id, "name": g.name} for g in db.query(PayGrade).filter(PayGrade.is_active == True)  # noqa: E712
+        out["grades"] = [{"id": g.id, "name": g.name, "level": g.level}                    # §80: the level too
+                         for g in db.query(PayGrade).filter(PayGrade.is_active == True)  # noqa: E712
                          .order_by(PayGrade.name)]
     return out
 
@@ -501,7 +509,7 @@ def preview(template_id: int, employee_id: int, anchor_date: Optional[date] = No
         person = db.get(Employee, who) if who else None
         rows.append({**svc.step_view(s), "due_date": (anchor + timedelta(days=s.offset_days)).isoformat(),
                      "assignee": {"id": person.id, "name": person.name} if person else None,
-                     "applies": svc.fits_step(s, None, p.grade_id)})     # Phase 5: a grade rule for this person
+                     "applies": svc.fits_step(s, None, p.grade_id, svc.grade_level(db, p.grade_id))})   # Phase 5, §80
     return {"template": t.name, "fits": svc.fits(t.conditions, svc.facts(db, p)), "steps": rows}
 
 

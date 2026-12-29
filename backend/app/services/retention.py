@@ -501,6 +501,11 @@ def run_daily(db: Session, today: date | None = None) -> dict:
         return pr.purge_closed(db, today)
     out["privacy_requests"] = step(privacy_requests) or 0
 
+    def disclosure_answers():                         # §80 D7: disclosure answers after 7 years
+        from app.services import disclosures
+        return disclosures.purge_old(db, today, held)
+    out["disclosure_answers"] = step(disclosure_answers) or 0
+
     if any(v for k, v in out.items() if k not in ("errors",)) or out["errors"]:
         log_action(db, "retention_run", None, {**out, "day": today.isoformat()}, resource_type="retention")
     return out

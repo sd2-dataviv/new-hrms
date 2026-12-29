@@ -28,7 +28,7 @@ const JamaicaReturns = lazy(() => import('../components/JamaicaReturns'))   // �
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const GRADES = [['unskilled', 'Unskilled'], ['semi_skilled', 'Semi-skilled'], ['skilled', 'Skilled'], ['highly_skilled', 'Highly skilled']]
-const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fine'], ['damage', 'Damage or loss'], ['other', 'Other']]
+const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fine'], ['damage', 'Damage or loss'], ['shortage', 'Cash shortage'], ['other', 'Other']]
 const REASONS = [['resignation', 'Resignation'], ['termination', 'Termination'], ['redundancy', 'Redundancy'], ['retirement', 'Retirement'], ['death', 'Death'], ['end_of_contract', 'End of contract'], ['other', 'Other']]
 const STATUS_TONE = { pending: 'bg-amber-100 text-amber-800', approved: 'bg-green-100 text-green-700', rejected: 'bg-red-100 text-red-700', cancelled: 'bg-slate-100 text-slate-500', active: 'bg-blue-100 text-blue-700', closed: 'bg-slate-100 text-slate-600', draft: 'bg-amber-100 text-amber-800' }
 
@@ -668,7 +668,7 @@ function LoansDeductions() {
   const submitDed = (e) => {
     e.preventDefault()
     const er = checkAll(ded, { employee_id: { required: true, requiredText: 'Pick the employee' }, amount: { required: true, label: 'Amount' },
-      note: { max: 300, required: ['fine', 'damage'].includes(ded.kind), requiredText: 'Say what the fine or damage is for (the register shows it)' } }, ['amount'])
+      note: { max: 300, required: ['fine', 'damage', 'shortage'].includes(ded.kind), requiredText: ded.kind === 'shortage' ? 'Say what the cash shortage is for (the register shows it)' : 'Say what the fine or damage is for (the register shows it)' } }, ['amount'])
     setDedErrs(er)
     setDedErr('')
     if (Object.keys(er).length) { focusFirstError(); return }
@@ -711,7 +711,7 @@ function LoansDeductions() {
           <div><label className="label label-req" htmlFor="dd-emp">Employee</label>{pick(ded.employee_id, (v) => setD('employee_id', v), 'dd-emp', dedErrs.employee_id)}<FieldMsg id="dd-emp" text={dedErrs.employee_id} /></div>
           <div><label className="label" htmlFor="dd-kind">Kind</label><select id="dd-kind" className="input" value={ded.kind} onChange={(e) => setD('kind', e.target.value)}>{DEDUCTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
           <div><label className="label label-req" htmlFor="dd-amount">Amount</label><input id="dd-amount" type="number" inputMode="decimal" min="0.01" step="0.01" className="input" value={ded.amount} onChange={(e) => setD('amount', e.target.value)} {...invalidProps('dd-amount', dedErrs.amount)} /><FieldMsg id="dd-amount" text={dedErrs.amount} /></div>
-          <div><label className={`label${['fine', 'damage'].includes(ded.kind) ? ' label-req' : ''}`} htmlFor="dd-note">What for</label><input id="dd-note" className="input" maxLength={300} placeholder={ded.kind === 'fine' ? 'the act or omission (required)' : ''} value={ded.note} onChange={(e) => setD('note', e.target.value)} {...invalidProps('dd-note', dedErrs.note)} /><FieldMsg id="dd-note" text={dedErrs.note} /></div>
+          <div><label className={`label${['fine', 'damage', 'shortage'].includes(ded.kind) ? ' label-req' : ''}`} htmlFor="dd-note">What for</label><input id="dd-note" className="input" maxLength={300} placeholder={ded.kind === 'fine' ? 'the act or omission (required)' : ''} value={ded.note} onChange={(e) => setD('note', e.target.value)} {...invalidProps('dd-note', dedErrs.note)} /><FieldMsg id="dd-note" text={dedErrs.note} /></div>
           <button type="submit" className="btn-primary md:mt-6" disabled={addDed.isPending}>{addDed.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
           {dedErr && <div className="md:col-span-5"><FormError text={dedErr} testid="ded-error" /></div>}
         </form>
@@ -968,6 +968,11 @@ function Settlement() {
                 {s.payee?.name && (
                   <span className="block text-xs text-slate-600" data-testid={`ff-payee-${s.id}`}>
                     Paid To: <span className="font-medium text-slate-800">{s.payee.name}</span>{s.payee.relation ? ` (${s.payee.relation})` : ''}{s.payee.phone ? <> · <span dir="ltr">{s.payee.phone}</span></> : ''}
+                  </span>
+                )}
+                {s.payee?.nominees?.length > 0 && (                /* §80: a death's F&F split among the nominees */
+                  <span className="block text-xs text-slate-600" data-testid={`ff-nominees-${s.id}`}>
+                    Split: {s.payee.nominees.map((n) => `${n.name} ${n.share}%${n.amount != null ? ` (${money(n.amount, s.currency)})` : ''}`).join(' · ')}
                   </span>
                 )}
               </span>

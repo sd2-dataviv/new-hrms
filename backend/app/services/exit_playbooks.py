@@ -8,6 +8,9 @@
   acknowledgement_letter / final_letter  published to the person's documents
   save_kin / save_posted / save_meeting  next of kin; documents posted (absconding); the exit meeting (.ics)
   cover_end(db, emp, last_day)         health cover after the last day for some kinds (benefits)
+  save_confirmation                    §80: an absence confirmed by the manager and the next of kin before the exit
+  notice_shown / show_death_notice     §80: a death's notice shown is e-mailed to all staff
+  save_redundancy_meeting              §80: the manager's meeting, then HR's
 """
 from __future__ import annotations
 
@@ -154,10 +157,13 @@ def run_alerts(db: Session, today: date | None = None) -> dict:
 
 def alert_view(a: ExitAlert) -> dict:
     e = a.employee
+    boss = e.reporting_manager if getattr(e, "reporting_manager_id", None) else None
     return {"id": a.id, "kind": a.kind, "on_date": a.on_date.isoformat(), "days": a.days, "status": a.status,
             "close_reason": a.close_reason, "exit_id": a.exit_id,
             "employee": {"id": e.id, "name": e.name, "employee_code": e.employee_code, "department": e.department,
-                         "emergency_contact": exits.kin(e.emergency_contact)},
+                         "emergency_contact": exits.kin(e.emergency_contact),
+                         "manager": {"id": boss.id, "name": boss.name} if boss is not None else None},
+            "confirmations": a.confirmations or {},                                             # §80
             "created_at": a.created_at.isoformat() if a.created_at else None}
 
 
@@ -189,8 +195,13 @@ def close_alert(db: Session, aid: int, hr: Employee, reason: str, request=None) 
 
 
 def start_from_alert(db: Session, aid: int, hr: Employee, last_day: date | None, request=None) -> dict:
-    """Absent with no word: an absconding exit from the first absent day; retirement: from the retirement day."""
+    """Absent with no word: an absconding exit from the first absent day; retirement: from the retirement day.
+    §80: an absence needs the manager's and the next of kin's confirmation first."""
     a = _alert(db, aid)
+    if a.kind == "abandonment" and any(w not in (a.confirmations or {}) for w in CONFIRMERS):
+        from app.core.errors import AppError
+        raise AppError(409, "Record the manager's and the next of kin's confirmation first (who, when and how)",
+                       code="confirmations_needed")
     kind = "absconding" if a.kind == "abandonment" else "retirement"
     day = last_day or (a.on_date - timedelta(days=1) if kind == "absconding" else a.on_date)
     why = "Absent with no word" if kind == "absconding" else "Retirement age"
@@ -200,6 +211,45 @@ def start_from_alert(db: Session, aid: int, hr: Employee, last_day: date | None,
     db.commit()
     _audit(db, "exit_alert_closed", hr.id, {"alert_id": a.id, "kind": a.kind, "exit_id": case.id}, case.id, request)
     return {"alert": alert_view(a), "exit_id": case.id}
+
+
+CONFIRMERS = ("manager", "kin")                      # §80: who confirms an absence before the exit starts
+CONFIRM_HOW = ("phone", "email", "in_person", "message", "letter", "other")
+
+
+def save_confirmation(db: Session, aid: int, hr: Employee, who: str, data: dict, request=None) -> dict:
+    """§80: the manager or the next of kin confirmed they have not come or called: who, when and how."""
+    from app.core.errors import AppError
+    a = _alert(db, aid)
+    if a.kind != "abandonment":
+        raise AppError(409, "Only an absence alert needs these confirmations", code="not_abandonment")
+    if who not in CONFIRMERS:
+        raise HTTPException(404, "Unknown confirmation")
+    errs = []
+    name = " ".join(str(data.get("name") or "").split())
+    relation = " ".join(str(data.get("relation") or "").split())
+    if not 2 <= len(name) <= 120:
+        errs.append({"loc": ["body", "name"], "msg": "Who confirmed it (2 to 120 characters)", "type": "value_error"})
+    if len(relation) > 60:
+        errs.append({"loc": ["body", "relation"], "msg": "At most 60 characters", "type": "value_error"})
+    at = data.get("at")
+    today = _today(db, a.employee)
+    if not isinstance(at, datetime) or at.date() > today or at.date() < a.on_date - timedelta(days=1):
+        errs.append({"loc": ["body", "at"], "msg": f"From {a.on_date:%d %b %Y} to today", "type": "value_error"})
+    if data.get("how") not in CONFIRM_HOW:
+        errs.append({"loc": ["body", "how"], "msg": "How they confirmed it", "type": "value_error"})
+    note = " ".join(str(data.get("note") or "").split())
+    if len(note) > 300:
+        errs.append({"loc": ["body", "note"], "msg": "At most 300 characters", "type": "value_error"})
+    if errs:
+        raise HTTPException(422, errs)
+    entry = {"name": name, "relation": relation or None, "at": at.replace(second=0, microsecond=0).isoformat(),
+             "how": data["how"], "note": note or None, "by": hr.id, "by_name": hr.name,
+             "recorded_at": datetime.utcnow().isoformat(timespec="seconds")}
+    a.confirmations = {**(a.confirmations or {}), who: entry}
+    db.commit()
+    _audit(db, "exit_alert_confirmed", hr.id, {"alert_id": a.id, "who": who, "how": entry["how"]}, a.exit_id, request)
+    return alert_view(a)
 
 
 # ─────────────────────────────────────────────────────────────── death, next of kin, documents posted
@@ -253,6 +303,57 @@ def save_posted(db: Session, case: ExitCase, hr: Employee, posted_on: date, addr
     return case
 
 
+def notice_shown(db: Session, post, hr: Employee | None, request=None) -> int | None:
+    """§80: a death's all-staff notice shown in the feed is e-mailed to all active staff it reaches, once (again when
+    e-mail was not set up the first time). The number e-mailed; None when the post is no death notice."""
+    from html import escape
+
+    from app.services import central_settings, feed, messaging
+    if not getattr(post, "subject_id", None) or post.hidden:
+        return None
+    case = (db.query(ExitCase).execution_options(skip_scope=True)
+            .filter(ExitCase.employee_id == post.subject_id, ExitCase.kind == "death").order_by(ExitCase.id.desc()).first())
+    letters = (case.letters or {}) if case is not None else {}
+    if case is None or letters.get("notice_post") != post.id:
+        return None
+    done = letters.get("notice_emailed") or {}
+    if done and not done.get("email_off"):
+        return done.get("count", 0)
+    people = [e for e in feed.audience_members(db, post.audience) if e.id != post.subject_id]
+    addresses = messaging.mail_addresses(people)
+    ready = central_settings.email_ready(db)
+    if addresses and ready:
+        messaging.email_many_later(addresses, post.title or "Announcement",
+                                   (f"<h3>{escape(post.title)}</h3>" if post.title else "") + f"<p>{escape(post.text or '')}</p>")
+    sent = len(addresses) if ready else 0
+    case.letters = {**letters, "notice_emailed": {"at": datetime.utcnow().isoformat(timespec="seconds"), "count": sent,
+                                                  "email_off": not ready, "by": hr.id if hr else None}}
+    db.commit()
+    if ready:
+        from app.services import exit_details
+        exit_details._tick(db, case, exit_details.NOTICE_STEP, hr, {"emailed": sent}, "Shown and e-mailed")
+    _audit(db, "exit_notice_emailed", hr.id if hr else None, {"exit_id": case.id, "post_id": post.id, "count": sent,
+                                                              "email_off": not ready}, case.id, request)
+    return sent
+
+
+def show_death_notice(db: Session, case: ExitCase, hr: Employee, request=None) -> ExitCase:
+    """§80: HR shows the notice from the exit: the feed, then the e-mail to all staff."""
+    from app.models.feed import FeedPost
+    from app.services import feed
+    _case_for_hr(case)
+    pid = (case.letters or {}).get("notice_post")
+    post = db.get(FeedPost, pid) if pid else None
+    if case.kind != "death" or post is None:
+        raise HTTPException(409, "This exit has no notice to show: write one in the feed")
+    if post.hidden:
+        feed.set_post_hidden(db, hr, post.id, False, request=request)     # e-mailed from the feed's own hook
+    else:
+        notice_shown(db, post, hr, request)
+    db.refresh(case)
+    return case
+
+
 # ─────────────────────────────────────────────────────────────── letters
 
 def _fmt(amount: float) -> str:
@@ -290,12 +391,18 @@ def final_letter(db: Session, settlement, by: Employee | None) -> int | None:
         case = db.query(ExitCase).filter(ExitCase.settlement_id == settlement.id).first()
         if case is None or case.hidden:              # a confidential exit: made when it is released
             return None
+        from app.services import exit_details
+        if exit_details.freeze_split(settlement):    # §80: the nominees' amounts by their shares
+            db.commit()
         ctx = exits.letter_context(db, case)
         ctx["items"] = [{"label": i.get("label"), "amount": _fmt(float(i.get("amount") or 0)),
                          "detail": i.get("detail")} for i in settlement.items or []]
         ctx["total"] = _fmt(float(settlement.total or 0))
         ctx["currency_label"] = settlement.currency or ctx["currency_label"]
         ctx["payee"] = settlement.payee or None
+        if ctx["payee"] and ctx["payee"].get("nominees"):
+            ctx["payee"] = {**ctx["payee"], "nominees": [{**n, "amount_text": _fmt(float(n.get("amount") or 0))}
+                                                         for n in ctx["payee"]["nominees"]]}
         doc = exits.publish_letter(db, case.employee, "final_settlement_letter", ctx, by.id if by else None)
         case.letters = {**(case.letters or {}), "final": doc.id}
         db.commit()
@@ -308,10 +415,11 @@ def final_letter(db: Session, settlement, by: Employee | None) -> int | None:
 
 # ─────────────────────────────────────────────────────────────── the exit meeting
 
-def invite_ics(case: ExitCase, at: datetime, minutes: int, place: str | None, note: str | None) -> bytes:
+def invite_ics(case: ExitCase, at: datetime, minutes: int, place: str | None, note: str | None,
+               title: str = "Exit meeting", uid: str | None = None) -> bytes:
     from app.services.calendar_feeds import _event, _fold
     stamp = datetime.utcnow().replace(microsecond=0)
-    ev = _event(f"exit-meeting-{case.id}", "Exit meeting", at, at + timedelta(minutes=minutes), stamp, all_day=False,
+    ev = _event(uid or f"exit-meeting-{case.id}", title, at, at + timedelta(minutes=minutes), stamp, all_day=False,
                 description=note or None)
     if place:
         ev.insert(-1, f"LOCATION:{place}")
@@ -351,6 +459,61 @@ def save_meeting(db: Session, case: ExitCase, hr: Employee, at: datetime, minute
         case.meeting = {**m, "sent_at": datetime.utcnow().isoformat(timespec="seconds")}
         db.commit()
     _audit(db, "exit_meeting_saved", hr.id, {"exit_id": case.id, "at": m["at"], "sent": bool(send)}, case.id, request)
+    return case
+
+
+REDUNDANCY_MEETINGS = {"manager": "Redundancy meeting with the manager", "hr": "Redundancy meeting with HR"}
+
+
+def save_redundancy_meeting(db: Session, case: ExitCase, hr: Employee, which: str, at: datetime, minutes: int,
+                            place: str | None, note: str | None, send: bool, request=None) -> ExitCase:
+    """§80: a redundancy's two meetings, the manager's first and then HR's; Send e-mails the invite to the person and
+    the one who holds it, and tells the person in the app."""
+    from app.core.errors import AppError
+    _case_for_hr(case)
+    if which not in REDUNDANCY_MEETINGS:
+        raise HTTPException(404, "Unknown meeting")
+    if case.kind != "redundancy":
+        raise AppError(409, "These meetings are for a redundancy", code="not_redundancy")
+    if send and case.hidden:
+        raise AppError(409, "Release the exit before sending the meeting", code="exit_confidential")
+    if at.date() < _today(db, case.employee) or at.date() > _today(db, case.employee) + timedelta(days=365):
+        raise _err("at", "From today to a year ahead")
+    at = at.replace(second=0, microsecond=0)
+    held = dict(case.meetings or {})
+    other = held.get("hr" if which == "manager" else "manager") or {}
+    other_at = datetime.fromisoformat(other["at"]) if other.get("at") else None
+    if which == "hr" and other_at is None:
+        raise AppError(409, "Set the manager's meeting first: the manager tells the person before HR meets them",
+                       code="manager_meeting_first")
+    if which == "hr" and at <= other_at:
+        raise _err("at", f"After the manager's meeting ({other_at:%d %b %Y %H:%M})")
+    if which == "manager" and other_at is not None and at >= other_at:
+        raise _err("at", f"Before HR's meeting ({other_at:%d %b %Y %H:%M})")
+    host = case.employee.reporting_manager_id if which == "manager" else hr.id
+    m = {"at": at.isoformat(), "minutes": int(minutes), "place": (place or "").strip()[:120] or None,
+         "note": (note or "").strip()[:300] or None, "host_id": host}
+    old = held.get(which) or {}
+    m["sent_at"] = old.get("sent_at") if all(old.get(k) == m[k] for k in ("at", "minutes", "place")) else None
+    case.meetings = {**held, which: m}
+    db.commit()
+    if send:
+        emp = case.employee
+        title = REDUNDANCY_MEETINGS[which]
+        text = (f"{title}: {at:%d %b %Y at %H:%M} ({minutes} minutes)" + (f" at {m['place']}" if m["place"] else "")
+                + "." + (f" {m['note']}" if m["note"] else ""))
+        exits._tell(db, [emp.id] + ([host] if host and host != hr.id else []), "Exit meeting", text, "/my-exit", hr.id)
+        from app.services import messaging
+        ics = invite_ics(case, at, minutes, m["place"], m["note"], title=title, uid=f"exit-{which}-meeting-{case.id}")
+        host_emp = db.get(Employee, host) if host else None
+        for person in [emp] + ([host_emp] if host_emp is not None and host_emp.id != emp.id else []):
+            for to in messaging.mail_addresses([person]):
+                messaging.notify_email(db, to, "exit_meeting", title, text, employee_id=person.id,
+                                       attachments=[(f"{which}-meeting.ics", ics, "text/calendar")])
+        case.meetings = {**case.meetings, which: {**m, "sent_at": datetime.utcnow().isoformat(timespec="seconds")}}
+        db.commit()
+    _audit(db, "exit_meeting_saved", hr.id, {"exit_id": case.id, "meeting": which, "at": m["at"], "sent": bool(send)},
+           case.id, request)
     return case
 
 

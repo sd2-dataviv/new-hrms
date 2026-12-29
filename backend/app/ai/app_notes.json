@@ -223,7 +223,7 @@
     },
     "/exits": {
       "what": "People leaving: resignations, notice, clearance; redundancy, confidential, death cases; absence and retirement alerts.",
-      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting", "termination letter", "labour office notice", "retirement benefits statement", "leaving tax statement", "resignation letter"],
+      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting", "termination letter", "labour office notice", "retirement benefits statement", "leaving tax statement", "resignation letter", "pension notice", "member exit", "separation checklist", "fixed asset notice", "exit interview form", "counselling", "nominees"],
       "tasks": [
         {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"},
         {"do": "Keep a termination confidential, then tell the person", "how": "Start the exit with 'Keep Confidential' ticked; only HR sees it and only Security and IT steps start. Open the exit and press 'Release' to tell the person and their manager. (HR only)", "needs": "employee.write"},
@@ -249,7 +249,7 @@
     },
     "/hiring": {
       "what": "Recruitment: vacancies, applicants, requisitions, the manager's shortlist, interviews, regret letters, reports.",
-      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool", "regret letter", "advert approval", "jd template", "job description template", "propose jd change", "internal applicant", "campaign", "hiring campaign", "recruitment campaign", "campaign budget"],
+      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool", "regret letter", "advert approval", "jd template", "job description template", "propose jd change", "internal applicant", "campaign", "hiring campaign", "recruitment campaign", "campaign budget", "newspaper advert", "posting channel", "selection call", "regret letter signature"],
       "tasks": [
         {"do": "Open a new vacancy", "how": "Open Hiring, go to 'Vacancies' and press 'New Vacancy'. Fill at least 'Site' and 'Designation' and press 'Save'. (HR only)", "needs": "employee.write"},
         {"do": "Ask for a new hire (requisition)", "how": "Open Hiring, go to 'Requisitions', press 'New Requisition', fill it (a new position needs its job description) and press 'Save and Send for Approval'."},
@@ -365,6 +365,22 @@
       "words": ["survey results", "survey setup", "engagement survey setup", "survey admin"],
       "tasks": [
         {"do": "Make a new survey", "how": "Open Survey Admin and press 'New Survey'. Write the questions, then press 'Open the Survey…' to send it to people. (HR only)"}
+      ]
+    },
+    "/disclosures": {
+      "what": "Disclosure forms HR asks you to fill, such as related-party or conflict-of-interest: answer them here.",
+      "words": ["disclosure", "related party", "related-party transactions", "connected party", "conflict of interest", "yearly declaration", "ghoshna"],
+      "tasks": [
+        {"do": "Fill in a disclosure HR asked for", "how": "Open Disclosures, press 'Fill In' on it, answer each question and press 'Send My Disclosure'."}
+      ]
+    },
+    "/disclosures/admin": {
+      "what": "HR's disclosure forms (restricted): who is asked on joining and yearly, who is overdue, and the answers.",
+      "words": ["disclosure forms", "disclosure admin", "related party disclosure", "connected party list", "conflict of interest register", "overdue disclosures"],
+      "tasks": [
+        {"do": "Make a yearly disclosure form", "how": "Open Disclosures (HR), press 'New Form', start from the SOP's form or 'A Blank Form', set 'Who Fills It' and 'Every Year', and press 'Save'. (HR with Disclosures access)"},
+        {"do": "Ask people for a disclosure now", "how": "Open Disclosures (HR), press 'Ask Now' on the form, choose who and press 'Ask Now'. (HR with Disclosures access)"},
+        {"do": "See who is overdue and read the answers", "how": "Open Disclosures (HR), tab 'Rounds', open a round: 'Overdue' lists who has not answered, 'View Answers' opens one person's answers. (HR with Disclosures access)"}
       ]
     },
     "/documents": {

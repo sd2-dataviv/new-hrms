@@ -1,6 +1,6 @@
 # Requirement: SOP details left after phase 12
 
-- **Status:** Draft (2026-12-29). Needs the owner's OK, then plan-feature.
+- **Status:** Built (2026-12-29, §80, branch `feat/sop-details-p14`), with D0 and D17 added in the plan.
 - **Owner:** the owner
 - **Priority / target:** P2. None of these needs a client answer; Jamaica-specific items are in
   `docs/requirements/jamaica-country-pack.md`

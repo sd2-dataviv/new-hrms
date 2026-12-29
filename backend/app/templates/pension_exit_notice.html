@@ -1,0 +1,51 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}NOTIFICATION OF MEMBER EXIT{% endblock %}
+{% block subtitle %}<div class="subtitle">To the pension administrator</div>{% endblock %}
+
+{% block content %}
+  <table class="info">
+    <tr><td class="k">Company</td><td>{{ company.name }}</td></tr>
+    <tr><td class="k">Plan number</td><td>{{ plan_number or "&nbsp;"|safe }}</td></tr>
+    <tr><td class="k">Name of member</td><td>{{ employee.name }}</td></tr>
+    {% if employee.code %}<tr><td class="k">Employee number</td><td>{{ employee.code }}</td></tr>{% endif %}
+    {% if trn %}<tr><td class="k">Member's TRN</td><td>{{ trn }}</td></tr>{% endif %}
+    {% if nis_number %}<tr><td class="k">Member's NIS number</td><td>{{ nis_number }}</td></tr>{% endif %}
+    {% if uan %}<tr><td class="k">UAN</td><td>{{ uan }}</td></tr>{% endif %}
+    {% if pf_number %}<tr><td class="k">PF number</td><td>{{ pf_number }}</td></tr>{% endif %}
+    {% if date_of_birth %}<tr><td class="k">Date of birth</td><td>{{ date_of_birth }}</td></tr>{% endif %}
+    <tr><td class="k">Joined on</td><td>{{ employee.join_date }}</td></tr>
+    <tr><td class="k">Date of exit</td><td>{{ last_working_day }}</td></tr>
+    <tr><td class="k"><b>Type of exit</b></td><td><b>{{ member_type_label }}</b></td></tr>
+  </table>
+
+  <p><b>Type of exit (the one that applies is marked)</b></p>
+  <table class="data">
+    <tr><th>Group</th><th>Type</th><th>Marked</th></tr>
+    {% for g in member_types %}
+    <tr><td>{{ g.group }}</td><td>{{ g.label }}</td><td>{% if g.marked %}X{% else %}&nbsp;{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+
+  {% if plans %}
+  <p><b>Benefit plans of the member</b></p>
+  <table class="data">
+    <tr><th>Plan</th><th>Insurer</th><th>Policy number</th><th>Member ID</th></tr>
+    {% for p in plans %}
+    <tr><td>{{ p.name }} ({{ p.kind }})</td><td>{{ p.insurer }}</td><td>{{ p.policy_no }}</td><td>{{ p.member_id }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  {% if contributions %}
+  <p><b>Member's contributions{% if contributions.plan %} to {{ contributions.plan }}{% endif %}, {{ contributions.period }}</b></p>
+  <table class="info">
+    <tr><td class="k">Member's basic contributions</td><td>{{ currency_label }} {{ contributions.employee }}</td></tr>
+    <tr><td class="k">Member's voluntary contributions</td><td>{{ currency_label }} {{ contributions.voluntary }}</td></tr>
+    <tr><td class="k">Employer's contributions</td><td>{{ currency_label }} {{ contributions.employer }}</td></tr>
+  </table>
+  {% endif %}
+
+  <p>Please send the statement of the member's benefits by <b>{{ statement_due }}</b> ({{ statement_days }} working
+     days from today).</p>
+{% endblock %}

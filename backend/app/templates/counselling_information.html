@@ -1,0 +1,9 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}COUNSELLING AND SUPPORT{% endblock %}
+
+{% block content %}
+  <p>Dear <b>{{ employee.name }}</b>,</p>
+  {% for para in paragraphs %}<p>{{ para }}</p>{% endfor %}
+  {% if attached %}<p>More information is on the pages that follow.</p>{% endif %}
+{% endblock %}

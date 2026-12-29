@@ -48,6 +48,8 @@ export function CampaignDialog({ campaign, onClose, onSaved }) {
   const toggle = (id) => setV((x) => ({ ...x, vacancy_ids: x.vacancy_ids.includes(id) ? x.vacancy_ids.filter((y) => y !== id) : [...x.vacancy_ids, id] }))
   const later = campaign?.status === 'running' && v.ends_on && v.ends_on > campaign.ends_on
   const used = new Set(v.channels.map((c) => c.channel))
+  const settings = useQuery({ queryKey: ['hiring', 'settings'], queryFn: () => api.get('/api/recruit/settings').then((r) => r.data), staleTime: 60_000 })
+  const options = [...Object.entries(CHANNELS), ...(settings.data?.posting_channels || []).map((c) => [c.name, c.name])]     // §80 D1: by name too
   const setRow = (i, k, val) => { setV((x) => ({ ...x, channels: x.channels.map((c, j) => (j === i ? { ...c, [k]: val } : c)) })); setErrs((x) => ({ ...x, channel_budget: '' })) }
   const close = () => confirmDiscard(JSON.stringify(v) !== JSON.stringify(start)) && onClose()
   const save = useMutation({
@@ -121,7 +123,8 @@ export function CampaignDialog({ campaign, onClose, onSaved }) {
                   <label className="sr-only" htmlFor={`cp-ch-${i}`}>Channel {i + 1}</label>
                   <select id={`cp-ch-${i}`} className="input w-auto min-w-[10rem]" value={c.channel} onChange={(e) => setRow(i, 'channel', e.target.value)} data-testid="campaign-channel">
                     <option value="">Choose…</option>
-                    {Object.entries(CHANNELS).filter(([k]) => k === c.channel || !used.has(k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    {c.channel && !options.some(([k]) => k === c.channel) && <option value={c.channel}>{c.channel}</option>}
+                    {options.filter(([k]) => k === c.channel || !used.has(k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </select>
                   <label className="sr-only" htmlFor={`cp-amt-${i}`}>Budget for channel {i + 1}</label>
                   <input id={`cp-amt-${i}`} type="number" min="0" step="any" inputMode="decimal" className="input w-36" value={c.amount} placeholder={currency}

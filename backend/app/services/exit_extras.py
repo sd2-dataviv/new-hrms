@@ -38,7 +38,9 @@ LETTER_KINDS = {                     # kind: (document type, exit kinds, pay dat
 # every letter an exit puts among the person's documents: {its key in exit.letters: document type}
 EXIT_LETTERS = {"relieving": "relieving_letter", "experience": "experience_letter",
                 "acknowledgement": "exit_acknowledgement_letter", "final": "final_settlement_letter",
-                **{k: t for k, (t, _kinds, _pay) in LETTER_KINDS.items()}}
+                **{k: t for k, (t, _kinds, _pay) in LETTER_KINDS.items()},
+                "pension_notice": "pension_exit_notice", "fixed_asset_notice": "fixed_asset_notice",       # §80
+                "counselling": "counselling_information", "separation_checklist": "separation_checklist"}
 LETTER_TYPES = frozenset(EXIT_LETTERS.values())
 LETTER_OPEN = ("requested", "acknowledged")
 
@@ -138,6 +140,13 @@ def hidden_settlements(db: Session, user: Employee | None) -> set[int]:
     """The F&Fs of exits restricted to other HR."""
     from app.models.compliance import FinalSettlement
     return {s.id for s in _of_restricted(db, user, FinalSettlement, lambda c: [c.settlement_id])}
+
+
+def hidden_sign_requests(db: Session, user: Employee | None) -> set[int]:
+    """§80: the separation checklists sent for signing on exits restricted to other HR."""
+    hidden, people = _restricted_exits(db, user)
+    return {int(rid) for cases in people.values() for c in cases if c.id in hidden
+            for rid in [((c.letters or {}).get("checklist") or {}).get("request_id")] if rid}
 
 
 def latest_exit_hidden(db: Session, user: Employee, employee_id: int) -> bool:

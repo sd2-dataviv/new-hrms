@@ -63,6 +63,7 @@ class GradeIn(BaseModel):
     mid_pay: Optional[float] = None
     max_pay: Optional[float] = None
     is_active: Optional[bool] = None
+    level: Optional[int] = Field(None, ge=0, le=99)        # §80: seniority
 
 
 class RevisionIn(BaseModel):

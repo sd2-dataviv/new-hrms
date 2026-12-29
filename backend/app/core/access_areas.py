@@ -51,6 +51,8 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                      "/api/reviews", "/api/one-on-ones", "/api/tasks", "/api/leaderboards", "/api/kpi-updates")),
     "succession": ("Succession", "Critical roles, successor slates and talent reviews (restricted: §74)",
                    ("/api/succession",)),
+    "disclosures": ("Disclosures", "Yearly disclosure forms and people's answers (restricted: §80)",
+                    ("/api/disclosures",)),
     "learning": ("Learning and surveys", "Courses, rules, surveys, HR policies, the feed",
                  ("/api/learning", "/api/surveys", "/api/hr-policies", "/api/feed")),
     "helpdesk": ("Helpdesk", "Other people's tickets, helpdesk set-up", ("/api/help",)),
@@ -162,3 +164,4 @@ TEMPLATES: dict[str, dict] = {
 }
 for _t in ("assistant", "payroll", "auditor"):                 # §74: succession is full HR's unless given
     TEMPLATES[_t]["areas"].pop("succession", None)
+    TEMPLATES[_t]["areas"].pop("disclosures", None)            # §80: and so are disclosures

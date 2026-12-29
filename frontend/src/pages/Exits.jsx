@@ -32,6 +32,10 @@ import { ConfirmDialog, Field } from '../components/hiringCommon'
 import { CaseAccessCard, RestrictedChip } from '../components/CaseAccess'
 import Tabs from '../components/Tabs'
 import { useEntities } from './hiring/channelsCommon'
+import {
+  PensionNotice, SeparationChecklist, FixedAssetNotice, RedundancyMeetings, Counselling, EmailDocuments, DeathNotice,
+  NomineeSplit, AlertConfirmations, AbandonmentConfirmations, confirmationsDone, FormAnswers, FormTotals, ExitDetailSettings,
+} from '../components/exitDetails'
 
 /* Phase 13: exits, for HR and managers.
  *   /exits       the open exits (filters: status, kind, search); HR also: people on notice without an exit,
@@ -41,6 +45,7 @@ import { useEntities } from './hiring/channelsCommon'
  *   69: confidential exits (Release), End Access Now, next of kin, documents posted, the exit meeting,
  *       /exits?tab=alerts (absent with no word, retirement due)
  *   §77: the signed resignation letter, four more letters, funeral and welfare support per company
+ *   §80: the SOP's details (components/exitDetails.jsx): pension notice, signed checklist, fixed asset notice, ...
  * The server checks every rule again; these screens help people get it right first time. */
 
 const STATUS_FILTERS = [
@@ -541,6 +546,7 @@ function ExitSettings({ onClose, kinds, labels }) {
           </div>
         </form>
       )}
+      {q.data && <ExitDetailSettings />}
     </section>
   )
 }
@@ -641,6 +647,7 @@ function InterviewSummary({ labels }) {
               <span className="font-semibold text-emerald-700">{back.yes} yes</span> · <span className="font-semibold text-red-700">{back.no} no</span>
             </p>
           </div>
+          <FormTotals sections={s.sections} />
         </>
       )}
     </section>
@@ -761,6 +768,7 @@ function AlertRow({ a, onStart, onClose }) {
               : 'No emergency contact on record.'}
           </p>
         )}
+        {absent && <AlertConfirmations a={a} />}
         {a.status !== 'open' && a.close_reason && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{a.close_reason}</p>}
         {a.exit_id && (
           <Link to={`/exits/${a.exit_id}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid={`alert-exit-${a.id}`}>
@@ -770,9 +778,11 @@ function AlertRow({ a, onStart, onClose }) {
       </div>
       {a.status === 'open' && (
         <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-          <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => onStart(a)} data-testid={`alert-start-${a.id}`}>
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => onStart(a)} data-testid={`alert-start-${a.id}`}
+            disabled={!confirmationsDone(a)} aria-describedby={confirmationsDone(a) ? undefined : `p14-exit-start-hint-${a.id}`}>
             <UserMinus size={15} aria-hidden="true" /> {absent ? 'Start Absconding Exit' : 'Start Retirement Exit'}
           </button>
+          {!confirmationsDone(a) && <p id={`p14-exit-start-hint-${a.id}`} className="text-xs text-amber-800 sm:max-w-[12rem]" data-testid={`p14-exit-start-hint-${a.id}`}>Record the manager's and the next of kin's confirmation first.</p>}
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => onClose(a)} data-testid={`alert-close-${a.id}`}
             aria-label={`Close the alert for ${e.name}`}>
             <X size={15} aria-hidden="true" /> Close…
@@ -2000,7 +2010,12 @@ function Interview({ x, isHR, labels }) {
         <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5" data-testid="ex-interview-done"><CheckCircle2 size={15} aria-hidden="true" /> Done. The answers are for HR only.</p>
       ) : iv.anonymous ? (
         <p className="text-sm text-slate-700" data-testid="ex-interview-anonymous">Anonymous: shown only in the totals{iv.at ? ` (sent ${fmtWhen(iv.at)})` : ''}.</p>
-      ) : (<>
+      ) : iv.form ? (<>
+        <p className="text-xs text-slate-500" data-testid="p14-exit-iv-form-name">{iv.form.name}</p>
+        <FormAnswers iv={iv} />
+        <p className="text-sm text-slate-900"><span className="text-xs text-slate-500">Would come back: </span>{iv.would_return === true ? 'Yes' : iv.would_return === false ? 'No' : '—'}</p>
+        {iv.at && <p className="text-xs text-slate-400">Sent {fmtWhen(iv.at)}</p>}
+      </>) : (<>
         <dl className="space-y-1.5 text-sm" data-testid="ex-interview-answers">
           <div><dt className="text-xs text-slate-500">Main reason</dt><dd className="text-slate-900">{iv.main_reason ? labels.reasons[iv.main_reason] || iv.main_reason : '—'}</dd></div>
           <div>
@@ -2187,7 +2202,10 @@ export function ExitDetail() {
             </section>
           )}
           {isHR && (KIN_KINDS.includes(x.kind) || x.next_of_kin) && <NextOfKin x={x} />}
+          {isHR && <AbandonmentConfirmations x={x} labels={labels} />}
           {isHR && x.kind === 'absconding' && <DocumentsPosted x={x} />}
+          {isHR && <EmailDocuments x={x} />}
+          {isHR && <RedundancyMeetings x={x} />}
           {isHR && s === 'completed' && x.employee && (
             <section className="card p-4 space-y-2" data-testid="ex-rehire" aria-label="Rehire">
               <h2 className="section-title mb-0">Bring Them Back</h2>
@@ -2199,14 +2217,20 @@ export function ExitDetail() {
           )}
 
           <Clearance x={x} isHR={isHR} />
+          {isHR && <SeparationChecklist x={x} />}
           {isHR && <PPE x={x} />}
           {isHR && <ExitAssets x={x} />}
+          {isHR && <FixedAssetNotice x={x} />}
         </div>
 
         <div className="space-y-4 min-w-0">
           {isHR && x.confidential && <CaseAccessCard kind="exit" caseId={x.id} onChanged={() => apply()} />}
           {isHR && <Settlement x={x} />}
+          {isHR && <NomineeSplit x={x} />}
           {isHR && <Letters x={x} />}
+          {isHR && <PensionNotice key={`${x.id}-${x.pension?.made_on || ''}`} x={x} labels={labels} />}
+          {isHR && <DeathNotice x={x} />}
+          {isHR && <Counselling x={x} />}
           {isHR && x.kind !== 'death' && <ExitMeeting x={x} />}
           {x.kind !== 'death' && <Interview x={x} isHR={isHR} labels={labels} />}
           <section className="card p-4" aria-labelledby="ex-tl-title">

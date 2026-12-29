@@ -17,11 +17,13 @@ import {
   uploadResignationLetter, resignationLetterUrl, LetterPick,
 } from '../components/exitCommon'
 import { useI18n, fillParts } from '../i18n'
+import { FormInterviewFields, MyCounselling, MyMeetings, MyChecklist } from '../components/exitDetails'
 
 /* Phase 13: my exit (any signed-in employee), reached from a discreet "Leaving the company?" link.
  *   no open exit: the resignation form (the notice and the earliest last day first), then "Are you sure?"
  *   an open exit: where it is, the dates, the manager's note, withdraw (until HR approves), the exit interview
  *   §77: the signed resignation letter, sent after the resignation; added or replaced until HR approves
+ *   §80: HR's interview form, the redundancy meetings, the separation checklist to sign, counselling information
  * The server checks every rule again (one open resignation, no past last day, ...). */
 
 function useSetMyExit() {
@@ -392,6 +394,8 @@ function InterviewForm({ x, labels, reasons }) {
   const [back, setBack] = useState(iv?.would_return === true ? 'yes' : iv?.would_return === false ? 'no' : '')
   const [comments, setComments] = useState(iv?.comments || '')
   const [anonymous, setAnonymous] = useState(!!iv?.anonymous)
+  const [answers, setAnswers] = useState(() => ({ ...(iv?.answers || {}) }))      // §80: HR's form
+  const form = x.interview_form
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const send = useMutation({
@@ -400,7 +404,7 @@ function InterviewForm({ x, labels, reasons }) {
     onError: (e) => {
       const fe = fieldErrors(e)
       const text = errorText(e, t('myexit.iv_fail'))
-      const shown = (k) => k === 'main_reason' || k === 'comments' || k.startsWith('ratings.')
+      const shown = (k) => k === 'main_reason' || k === 'comments' || k.startsWith('ratings.') || k.startsWith('answers.')
       setErrors(fe)
       setError(Object.keys(fe).length && Object.keys(fe).every(shown) ? '' : text)
       toast.error(text)
@@ -429,8 +433,8 @@ function InterviewForm({ x, labels, reasons }) {
     if (Object.keys(errs).length) { focusFirstError(); return }
     const r = Object.fromEntries(RATING_KEYS.filter((k) => ratings[k]).map((k) => [k, Number(ratings[k])]))
     send.mutate({
-      main_reason: main || null, ratings: r, would_return: back === 'yes' ? true : back === 'no' ? false : null,
-      comments: comments.trim() || null, anonymous,
+      main_reason: main || null, ratings: form ? {} : r, would_return: back === 'yes' ? true : back === 'no' ? false : null,
+      comments: comments.trim() || null, anonymous, ...(form ? { answers } : {}),
     })
   }
   return (
@@ -448,6 +452,10 @@ function InterviewForm({ x, labels, reasons }) {
         </select>
         <FieldError id="iv-main-error" text={errors.main_reason} />
       </div>
+      {form ? (
+        <FormInterviewFields form={form} answers={answers} disabled={send.isPending} errors={errors}
+          onChange={(a) => { setAnswers(a); setErrors((er) => Object.fromEntries(Object.entries(er).filter(([k]) => !k.startsWith('answers.')))) }} />
+      ) : (
       <div className="space-y-3">
         <p className="text-xs text-slate-500">{t('myexit.how')}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -457,6 +465,7 @@ function InterviewForm({ x, labels, reasons }) {
           ))}
         </div>
       </div>
+      )}
       <div className="max-w-xs">
         <label htmlFor="iv-return" className="label">{t('myexit.come_back')}</label>
         <select id="iv-return" className="input min-h-11 sm:min-h-0" value={back} disabled={send.isPending} onChange={(e) => setBack(e.target.value)}>
@@ -562,6 +571,9 @@ export default function MyExit() {
         <>
           <StatusCard x={x} labels={labels} letterError={letterError} onLetterError={setLetterError} />
           {x.meeting?.at && <MeetingCard m={x.meeting} />}
+          <MyMeetings meetings={x.meetings} />
+          <MyChecklist ch={x.checklist} />
+          <MyCounselling c={x.counselling} />
           <InterviewForm key={x.id} x={x} labels={labels} reasons={reasons} />
           <LettersCard letters={x.letters} />
           {x.settlement && (

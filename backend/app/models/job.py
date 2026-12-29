@@ -43,6 +43,7 @@ class PayGrade(Base):
     min_pay    = Column(Float, nullable=False, default=0.0)        # monthly
     mid_pay    = Column(Float, nullable=False, default=0.0)
     max_pay    = Column(Float, nullable=False, default=0.0)
+    level      = Column(Integer, nullable=True)        # §80: seniority (higher = more senior), for "this level and above"
     is_active  = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 

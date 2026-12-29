@@ -192,12 +192,23 @@ def resolve(db: Session, owner: str, person: Employee | None, journey: Journey) 
 
 # ─────────────────────────────────────────────────────────────── journeys
 
-def fits_step(step, exit_kind: str | None = None, grade_id: int | None = None) -> bool:
-    """A step only for some exit kinds (config.exit_kinds, 69) or some grades (config.grade_ids, Phase 5); none
-    listed: everyone. A step for some grades skips a person with no grade."""
+def fits_step(step, exit_kind: str | None = None, grade_id: int | None = None, level: int | None = None) -> bool:
+    """A step only for some exit kinds (config.exit_kinds, 69), some grades (config.grade_ids, Phase 5) or a grade
+    level and above (config.min_level, §80); none set: everyone. A grade or level rule skips a person without one."""
     c = step.config or {}
     kinds, grades = c.get("exit_kinds") or [], c.get("grade_ids") or []
-    return (not exit_kind or not kinds or exit_kind in kinds) and (not grades or grade_id in grades)
+    floor = c.get("min_level")
+    return ((not exit_kind or not kinds or exit_kind in kinds) and (not grades or grade_id in grades)
+            and (floor is None or (level is not None and level >= floor)))
+
+
+def grade_level(db: Session, grade_id: int | None) -> int | None:
+    """§80: the person's grade level (None without a grade or a level)."""
+    if not grade_id:
+        return None
+    from app.models.job import PayGrade
+    g = db.get(PayGrade, grade_id)
+    return g.level if g is not None else None
 
 
 def _assignee(db: Session, s, person, j: Journey) -> int | None:
@@ -223,9 +234,10 @@ def add_steps(db: Session, j: Journey, keep=None, exit_kind: str | None = None) 
     have = {x.step_id for x in j.tasks}
     person = j.employee or j.candidate
     grade = getattr(person, "grade_id", None)
+    level = grade_level(db, grade)
     n = 0
     for s in t.steps:
-        if s.id not in have and fits_step(s, exit_kind, grade) and (keep is None or keep(s)):
+        if s.id not in have and fits_step(s, exit_kind, grade, level) and (keep is None or keep(s)):
             j.tasks.append(_task(db, s, j.anchor_date, person, j))
             n += 1
     return n
@@ -239,10 +251,11 @@ def refit(db: Session, j: Journey, by: int | None = None) -> dict:
     added = add_steps(db, j)
     steps = {s.id: s for s in (db.get(JourneyTemplate, j.template_id).steps if j.template_id else [])}
     grade = getattr(j.employee or j.candidate, "grade_id", None)
+    level = grade_level(db, grade)
     skipped = 0
     for t in j.tasks:
         s = steps.get(t.step_id)
-        if t.status in ("open", "blocked") and s is not None and not fits_step(s, None, grade):
+        if t.status in ("open", "blocked") and s is not None and not fits_step(s, None, grade, level):
             t.status, t.done_at, t.done_by, t.note = "skipped", datetime.utcnow(), by, "No longer applies (grade changed)"
             skipped += 1
     if added or skipped:
@@ -272,8 +285,9 @@ def start(db: Session, kind: str, person: Employee, anchor: date, template: Jour
                 buddy_id=buddy_id, anchor_date=anchor, note=note, created_by=created_by)
     db.add(j)
     grade = getattr(person, "grade_id", None)
+    level = grade_level(db, grade)
     for s in template.steps:
-        if fits_step(s, exit_kind, grade) and (keep is None or keep(s)):
+        if fits_step(s, exit_kind, grade, level) and (keep is None or keep(s)):
             j.tasks.append(_task(db, s, anchor, person, j))
     if commit:
         db.commit()

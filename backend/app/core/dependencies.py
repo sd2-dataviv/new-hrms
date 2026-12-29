@@ -38,7 +38,7 @@ ALUMNI_DETAIL = "As a former employee you can see your payslips, letters and ful
 # Phase 17 C: an auditor reads everything and changes nothing, except their own sign-in, sessions,
 # profile settings, privacy choices and notification read marks
 AUDITOR_WRITE_PATHS = ("/api/auth/", "/api/security/", "/api/profile/me", "/api/privacy/me",
-                       "/api/notifications/me/",
+                       "/api/notifications/me/", "/api/disclosures/mine/",    # §80: their own disclosures
                        # 17 D: a report preview / run is a read (POST for its definition); that router audits exports
                        "/api/report-builder/preview", "/api/report-builder/run")
 # ... but not HR's own actions under those prefixes (another person's sessions / MFA, the sign-in policy)
@@ -431,6 +431,9 @@ def current_permissions(current_user: Employee = Depends(get_current_user),
     from app.services import succession                     # §74: the Succession menu (leadership, managers of a role)
     if succession.can_open(db, current_user)["open"]:
         perms.add("succession.open")
+    from app.services import disclosures                    # §80 D7: the Disclosures (HR) menu
+    if disclosures.access(current_user):
+        perms.add("disclosures.manage")
     levels = cctv_levels(db, current_user)                  # 68: CCTV staff at a site
     if levels:
         perms.add("cctv.desk")

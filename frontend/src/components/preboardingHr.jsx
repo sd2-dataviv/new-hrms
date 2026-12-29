@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle, BadgeCheck, Ban, Check, CheckCircle2, ChevronRight, ClipboardList, Clock, Copy, Download, ExternalLink, Eye, FileSignature, FileText, Loader2,
-  Megaphone, ScrollText, Send, Settings2, ShieldCheck, Undo2, X, XCircle,
+  Mail, Megaphone, ScrollText, Send, Settings2, ShieldCheck, Undo2, X, XCircle,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -112,6 +112,14 @@ function LinkBox({ result, c }) {
         {failed ? <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> : <CheckCircle2 size={15} className="mt-0.5 shrink-0" aria-hidden="true" />}
         {messageText(result.message)}
       </p>
+      {result.email && (
+        <p className={`text-sm flex items-start gap-1.5 ${['test', 'sent'].includes(result.email) ? 'text-sky-900' : 'text-amber-800'}`} data-testid="p14-onb-pb-email-status">
+          <Mail size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{['test', 'sent'].includes(result.email)
+            ? `Also e-mailed to ${c.email || first(c)}${result.email === 'test' ? ' (test mode)' : ''}, with the joining date and the documents to send`
+            : 'The e-mail could not be sent: check the e-mail settings, or share the link yourself'}</span>
+        </p>
+      )}
       <label htmlFor="pb-link-url" className="label">{first(c)}'s pre-boarding link</label>
       <div className="flex flex-col sm:flex-row gap-2">
         <input id="pb-link-url" ref={inputRef} readOnly dir="ltr" className="input flex-1 min-w-0 font-mono text-xs min-h-11 sm:min-h-0 text-start" value={result.link}

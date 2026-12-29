@@ -21,9 +21,9 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 STATUTORY_KINDS = ("pt", "lwf")
-DEDUCTION_KINDS = ("canteen", "uniform", "fine", "damage", "other")
+DEDUCTION_KINDS = ("canteen", "uniform", "fine", "damage", "other", "shortage")   # §80: a cashier's shortage
 DEDUCTION_LABELS = {"canteen": "Canteen", "uniform": "Uniform", "fine": "Fine", "damage": "Damage or loss",
-                    "other": "Other"}
+                    "other": "Other", "shortage": "Cash shortage"}
 LOAN_KINDS = ("advance", "loan")
 SETTLEMENT_REASONS = ("resignation", "termination", "retirement", "death", "end_of_contract", "other")
 

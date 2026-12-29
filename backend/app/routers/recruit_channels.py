@@ -4,7 +4,7 @@
   GET  /accounts?entity_id                 portal / mailbox accounts (secrets shown as ***)
   PUT  /accounts/{channel}                 {enabled, config}: *** keeps the stored secret; e-mail webhook_secret "new"
   POST /accounts/{channel}/test
-  GET  /vacancies/{id}/posts               POST /vacancies/{id}/post {channels[]}      POST /vacancies/{id}/sync
+  GET  /vacancies/{id}/posts               POST /vacancies/{id}/post {channels[], names[]}   POST /vacancies/{id}/sync
   PUT  /posts/{id} {status, url, cost, currency, external_id}   POST /posts/{id}/close   GET /posts/{id}/kit
   POST /posts/{id}/fetch                   applicants from a connected portal
   POST /vacancies/{id}/agency-link         {agency_id, fee?} → a link for the agency
@@ -46,7 +46,8 @@ class AccountIn(BaseModel):
 
 
 class PostIn(BaseModel):
-    channels: list[str] = Field(..., min_length=1, max_length=20)
+    channels: list[str] = Field([], max_length=20)
+    names: list[str] = Field([], max_length=30)              # §80 D1: named channels from Hiring Settings
 
 
 class PostUpdate(BaseModel):
@@ -130,6 +131,7 @@ def vacancy_posts(vacancy_id: int, db: Session = Depends(get_db), user: Employee
         view["applicants"] = counts.get(p.id, 0) if p.channel != "agency" else _agency_count(db, v.id)
         out.append(view)
     return {"vacancy_id": v.id, "code": v.code, "status": v.status, "posts": out,
+            "named_channels": rc.posting_channels(db),                                     # §80 D1
             "channels": list(svc.POSTABLE), "connected": [c for c in svc.CONNECTORS
                                                           if svc.jc.get(c, svc.account_of(db, v.entity_id, c)).has_credentials()]}
 
@@ -148,7 +150,7 @@ def _agency_count(db: Session, vacancy_id: int) -> int:
 @router.post("/vacancies/{vacancy_id}/post")
 def post_vacancy(vacancy_id: int, payload: PostIn, db: Session = Depends(get_db),
                  user: Employee = Depends(require_admin)):
-    out = svc.post(db, _vacancy(db, vacancy_id), payload.channels, by=user)
+    out = svc.post(db, _vacancy(db, vacancy_id), payload.channels, by=user, names=payload.names)
     db.commit()
     return {"posts": out}
 
