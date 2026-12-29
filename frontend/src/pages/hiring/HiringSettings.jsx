@@ -251,7 +251,7 @@ function RegretSignature({ view, busy }) {
     <div className="space-y-2 rounded-lg bg-slate-50 p-3" data-testid="p14-rec-signature">
       <p className="text-sm text-slate-700" data-testid="p14-rec-signature-status">
         {view.has_signature ? <><CheckCircle2 size={14} className="inline me-1 text-emerald-700" aria-hidden="true" />Signature saved{view.signed_at ? ` on ${view.signed_at.slice(0, 10)}` : ''}: letters carry it.</>
-          : mine ? 'Draw your signature to put it on regret letters.' : `Waiting for ${view.name || 'the signatory'} to save their signature here; until then letters carry their name and title only.`}
+          : mine ? 'Draw your signature to put it on regret letters.' : `Waiting for ${view.name || 'the signatory'} to save their signature (here, or in their My Profile); until then letters carry their name and title only.`}
         {!view.active && <span className="block text-amber-800">They no longer work here: letters are signed by the person rejecting, or Human Resources.</span>}
       </p>
       {mine && (
@@ -284,7 +284,7 @@ function Form({ data }) {
   const [channels, setChannels] = useState(() => (data.posting_channels || []).map((c) => ({ _k: rowKey(), name: c.name, kind: c.kind, run_days: String(c.run_days ?? '') })))
   const [signer, setSigner] = useState(() => ({ person_id: data.regret_signatory?.person_id ? String(data.regret_signatory.person_id) : '', title: data.regret_signatory?.title || '' }))
   const people = usePeople()
-  const hrPeople = (people.data || []).filter((p) => p.role === 'admin' && p.is_active !== false)
+  const hrPeople = (people.data || []).filter((p) => p.is_active !== false)            // §81: anyone working here, an SVP too
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
   const set = (k) => (e) => { const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setV((x) => ({ ...x, [k]: val })); setErrs((x) => ({ ...x, [k]: '' })); setFormErr('') }
@@ -410,7 +410,7 @@ function Form({ data }) {
         <h2 id="hs-regret-h" className="text-sm font-semibold text-slate-900">Regret Letters</h2>
         <p className="text-xs text-slate-500">Who signs every regret letter: their name, the title below and their own saved signature. None chosen: the person rejecting signs, or Human Resources.</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="hs-signer" label="Signed By" hint="someone in HR" error={errs['regret_signatory.person_id']}>
+          <Field id="hs-signer" label="Signed By" hint="anyone working here; they save their signature in My Profile" error={errs['regret_signatory.person_id']}>
             <select id="hs-signer" className="input" value={signer.person_id} disabled={busy || people.isLoading} data-testid="p14-rec-signer"
               onChange={(e) => { const p = hrPeople.find((x) => String(x.id) === e.target.value); setSigner({ person_id: e.target.value, title: e.target.value ? (p?.designation || signer.title) : '' }); setErrs((x) => ({ ...x, 'regret_signatory.person_id': '', 'regret_signatory.title': '' })) }}
               {...errProps('hs-signer', errs['regret_signatory.person_id'])}>

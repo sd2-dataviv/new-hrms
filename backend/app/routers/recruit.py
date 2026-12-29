@@ -121,9 +121,18 @@ def put_settings(body: SettingsIn, db: Session = Depends(get_db), user: Employee
         values["reason_codes"] = rc.clean_reason_codes(db, values["reason_codes"])
     if "posting_channels" in values:                                               # §80
         values["posting_channels"] = rc.clean_posting_channels(values["posting_channels"])
+    before_signer = (rc.settings_of(db)["regret_signatory"] or {}).get("person_id")
     if "regret_signatory" in values:
         values["regret_signatory"] = rc.clean_regret_signatory(db, values["regret_signatory"])
     out = rc.save_settings(db, values)
+    signer = (values.get("regret_signatory") or {}).get("person_id") if "regret_signatory" in values else None
+    if signer and signer != before_signer and signer != user.id:      # §81: they save it from My Profile
+        from app.services import notification_service
+        notification_service.notify(db, signer, "You sign the regret letters",
+                                    "HR named you to sign the letters to applicants who were not selected. Draw "
+                                    "your signature once in My Profile; it goes on every regret letter.",
+                                    category="hiring", link="/my-profile#my-signature", created_by=user.id,
+                                    commit=False)
     log_action(db, "recruit_settings", user.id, out, resource_type="settings")
     db.commit()
     return _settings_view(db, out)
@@ -149,6 +158,45 @@ def regret_signature(db: Session = Depends(get_db), user: Employee = Depends(req
 def save_regret_signature(body: SignatureIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     from app.services import candidates, recruit_regret
     return recruit_regret.save_signature(db, user, candidates.drawing_bytes(body.drawing))
+
+
+@router.get("/regret-signature/mine")
+def my_regret_signature(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    """§81: am I the regret letters' signatory (anyone working here), and is my signature saved?"""
+    from app.services import recruit_regret
+    who = recruit_regret.signatory(db)
+    if not who or who["person_id"] != user.id:
+        return {"signatory": False}
+    return {"signatory": True, "name": who["name"], "title": who["title"], "has_signature": bool(who.get("signature")),
+            "signed_at": who.get("signed_at")}
+
+
+@router.get("/regret-signature/mine.png")
+def my_regret_signature_png(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from fastapi.responses import Response
+
+    from app.services import recruit_regret
+    who = recruit_regret.signatory(db)
+    png = recruit_regret.signature_png(who) if who and who["person_id"] == user.id else None
+    if png is None:
+        raise HTTPException(404, "No signature saved")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.put("/regret-signature/mine")
+def save_my_regret_signature(body: SignatureIn, db: Session = Depends(get_db),
+                             user: Employee = Depends(get_current_user)):
+    """§81: the signatory saves their own signature from My Profile (no HR access needed)."""
+    from app.services import candidates, recruit_regret
+    return recruit_regret.save_signature(db, user, candidates.drawing_bytes(body.drawing))
+
+
+@router.delete("/regret-signature/mine")
+def remove_my_regret_signature(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import recruit_regret
+    if (rc.settings_of(db)["regret_signatory"] or {}).get("person_id") != user.id:
+        raise HTTPException(403, "Only the signatory removes their own signature here")
+    return recruit_regret.save_signature(db, user, None)
 
 
 @router.delete("/regret-signature")

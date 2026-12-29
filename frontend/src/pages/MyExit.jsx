@@ -305,7 +305,7 @@ function StatusCard({ x, labels, letterError, onLetterError }) {
   return (
     <section className="card p-4 sm:p-5 space-y-3" data-testid="my-exit" aria-labelledby="my-exit-title">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="my-exit-title" className="text-base font-semibold text-slate-900 me-auto">{resign ? t('myexit.yours') : labels.kinds[x.kind] || t('myexit.your_exit')}</h2>
+        <h2 id="my-exit-title" className="text-base font-semibold text-slate-900 me-auto">{resign ? t('myexit.yours') : (KIND_KEYS.has(x.kind) ? t(`myexit.kind.${x.kind}`) : labels.kinds[x.kind] || t('myexit.your_exit'))}</h2>
         <ExitStatusBadge status={x.status} testid="my-exit-status" />
       </div>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -547,6 +547,9 @@ function LettersCard({ letters }) {
 }
 
 /* ─────────────────────────────────────────────────────────────── the page */
+
+// §81: the exit's kind in the person's language (the API's names are English)
+const KIND_KEYS = new Set(['resignation', 'termination', 'end_of_contract', 'absconding', 'retirement', 'death', 'not_confirmed', 'other', 'redundancy'])
 
 export default function MyExit() {
   const { t } = useI18n()

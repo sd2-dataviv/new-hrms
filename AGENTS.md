@@ -434,3 +434,14 @@ company are a setup question, not a bug (the client's values are listed under Se
   vehicle, uniforms, health card, home security and tracking).
 - Browser specs: `frontend/e2e/p14_recruitment.spec.js`, `p14_onboarding.spec.js`, `p14_offboarding.spec.js` (each puts
   back the settings it changes).
+
+## §81 Phase 15 Client Gaps (branch `feat/p15-client-gaps`; roadmap §81)
+
+- **Regret letters signed by someone outside HR:** Hiring Settings → Regret Letters → Signed By now lists everyone.
+  The person named gets a notice; in My Profile the card "My Signature for Regret Letters" lets them draw and save it
+  (others see no card). Letters then carry their name, title and signature.
+- **Calendar:** My Profile → Calendar → My calendar link: a redundancy's meetings show for the person once the invite
+  is sent, and for the manager and HR who hold them.
+- **My Exit:** the exit's kind (Redundancy, Retirement, …) is in the person's language.
+- Browser spec: `frontend/e2e/p15_client_gaps.spec.js` (puts the signatory back).
+- Client questions to forward: `docs/client-questions-2026-12-29.md`.

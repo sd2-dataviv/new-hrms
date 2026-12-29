@@ -531,6 +531,31 @@ def meetings_for(db: Session, emp: Employee, first: date, last: date) -> list[tu
     return out
 
 
+def redundancy_meetings_for(db: Session, emp: Employee, first: date, last: date) -> list[tuple]:
+    """§81: a redundancy's meetings in the window (calendar feed): the person's own once the invite is sent, and the
+    ones they hold (the manager's, HR's). (uid, summary, at, minutes, place)."""
+    out = []
+    for c in db.query(ExitCase).filter(ExitCase.kind == "redundancy", ExitCase.status.in_(OPEN),
+                                       ExitCase.meetings.isnot(None)):
+        for which, m in (c.meetings or {}).items():
+            if not isinstance(m, dict) or not m.get("at"):
+                continue
+            try:
+                at = datetime.fromisoformat(m["at"])
+            except (TypeError, ValueError):
+                continue
+            if not first <= at.date() <= last:
+                continue
+            own = c.employee_id == emp.id and m.get("sent_at") and not c.hidden
+            host = m.get("host_id") == emp.id and c.employee_id != emp.id
+            if not (own or host):
+                continue
+            who = "your manager" if which == "manager" else "HR"
+            title = f"Redundancy meeting with {who}" if own else f"Redundancy meeting: {c.employee.name}"
+            out.append((f"redundancy-{c.id}-{which}", title, at, int(m.get("minutes") or 30), m.get("place")))
+    return out
+
+
 # ─────────────────────────────────────────────────────────────── benefits after the exit
 
 def _add_months(d: date, months: int) -> date:

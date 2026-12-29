@@ -305,8 +305,8 @@ def clean_posting_channels(raw) -> list[dict]:
 
 
 def clean_regret_signatory(db: Session, raw) -> dict | None:
-    """§80 D4: someone in HR who signs regret letters, with the title printed under their name; their signature
-    stays only while they stay the signatory."""
+    """§80 D4: who signs regret letters (§81: anyone working here, an SVP too), with the title printed under their
+    name; their signature stays only while they stay the signatory."""
     if raw is None or not (raw or {}).get("person_id"):
         return None
     try:
@@ -314,8 +314,8 @@ def clean_regret_signatory(db: Session, raw) -> dict | None:
     except (TypeError, ValueError):
         raise _field_err("regret_signatory.person_id", "Choose a person") from None
     p = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == pid).first()
-    if p is None or not p.is_active or p.role != "admin":
-        raise _field_err("regret_signatory.person_id", "Choose an active person in HR")
+    if p is None or not p.is_active:
+        raise _field_err("regret_signatory.person_id", "Choose an active person")
     title = " ".join(str(raw.get("title") or p.designation or "").split())[:100]
     if len(title) < 2:
         raise _field_err("regret_signatory.title", "Their title, as printed on the letter")

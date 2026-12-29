@@ -10672,3 +10672,23 @@ today's behaviour except the rating sheet's default (D0, the SOP's own list) and
   interview notice, "Would you hire?" yes / no, the Sunday Gleaner and caribbeanjobs.com channels, the regret
   signatory, probation 90 days with a 14-day reminder, the onboarding hand-offs by grade level, the payroll new-hire
   check, the disclosure forms, the SOP exit interview form and the counselling text.
+
+## 81. Phase 15: the client gaps left after phase 14: as built (2026-12-29)
+
+Plan: `docs/plans/2026-12-29-p15-client-gaps.md`. Owner, 2026-12-29: "we have to fullfill client requirements to use
+our application". No migration; stacked on §80 (`dc42c1e`).
+- **Regret letters:** the signatory may be anyone working here (an SVP); they are told, and save their own drawn
+  signature in My Profile (a card only they see, 10 languages); HR's own signatory still saves it in Hiring Settings.
+- **Calendar:** a redundancy's meetings in "My calendar": the person's once sent, and the meetings the manager and HR
+  hold.
+- **My Exit:** the exit's kind in the person's language.
+- **Client questions:** `docs/client-questions-2026-12-29.md` (33 questions for the client's HR, IT and Finance: the
+  CCTV detection, SV University, the salary banks, their other systems, the Jamaican payroll adviser's answers, their
+  procedures and the settings to make).
+- **Checks:** unit 3322 passed, 37 skipped, 2 failed (`test_leave_register_43a`, `test_rehire`: the year-end date
+  trap, same on `main`); vite build (main script 1,043,429 bytes), i18n, contrast, app map; e2e on 5205:
+  `p15_client_gaps.spec.js` with `p14_recruitment`, `p14_offboarding`, `exits`, `offboarding_69`: 22 passed; My Profile
+  looked at in 1440 and 390 px.
+- **Still open:** what the client's answers unblock (the CCTV detection model, LMS enrolment and sign-in, a direct bank
+  link, connectors, the adviser's figures); the SOP exit interview statements stay English (the client works in
+  English).

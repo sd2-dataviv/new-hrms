@@ -364,7 +364,7 @@ def test_criterion_5_the_letter_carries_the_signatorys_name_title_and_saved_sign
     html = recruit_regret.letter_html(db, s.app, s.hr)
     assert "<b>Hr</b>" in html and "Human Resources" in html and "data:image/png" not in html      # today's rule
     bad = c.put("/api/recruit/settings", json={"regret_signatory": {"person_id": staff.id}})
-    assert bad.status_code == 422 and "in HR" in bad.text
+    assert bad.status_code == 422 and "Their title" in bad.text                   # §81: anyone, with a title
     r = c.put("/api/recruit/settings", json={"regret_signatory": {"person_id": boss.id, "title": "HR Manager"}})
     assert r.status_code == 200
     assert r.json()["regret_signatory"] == {"person_id": boss.id, "name": "Hrboss", "title": "HR Manager",
