@@ -12,10 +12,10 @@
 
 | Kind | Examples |
 |---|---|
-| Dataviv-side incident | stolen laptop, phished git host or cloud account, leaked token or signing key, malware on a laptop, test site or cloud stack breached, support files sent to the wrong person |
+| Dataviv-side incident | stolen laptop, phished git host or cloud account, leaked token or signing key, malware on a laptop, the client's server or a cloud stack breached, support files sent to the wrong person |
 | Product vulnerability | a flaw in the HRMS that lets someone see or change data they shouldn't, reported by staff, a scan, a customer or a researcher |
 | Supply-chain incident | a compromised dependency, base image, CI runner, git host or AI provider |
-| Hosting outage | test site or cloud stacks down, backups failing |
+| Hosting outage | the client's server or cloud stacks down, backups failing |
 | Personal-data breach | any of the above that touches personal data (Dataviv staff, customer contacts, or customer HR data Dataviv holds or hosts) |
 
 ## 2. How we notice
