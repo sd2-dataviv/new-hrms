@@ -74,6 +74,41 @@ def _amounts(records) -> dict:
     return {k: round(v, 2) for k, v in out.items()}
 
 
+def earlier(db: Session, employee_ids, *, year: int | None = None, upto: date | None = None,
+            skip: set | None = None) -> list:
+    """§83: the months the old payroll paid (Bulk Import, Year So Far (Jamaica)) as payslip-like rows for _amounts;
+    skip: (employee_id, year, month) with an HRMS payslip, which counts instead."""
+    from types import SimpleNamespace
+    from app.models.payroll import YtdFigure
+    q = db.query(YtdFigure).filter(YtdFigure.employee_id.in_(list(employee_ids) or [-1]))
+    if year is not None:
+        q = q.filter(YtdFigure.year == year)
+    if upto is not None:
+        q = q.filter(YtdFigure.year * 100 + YtdFigure.month <= upto.year * 100 + upto.month)
+    return [SimpleNamespace(id=-f.id, employee_id=f.employee_id, year=f.year, month=f.month, gross_salary=f.gross,
+                            social_items=f.social_items, run_kind="regular", is_contractor=False, status="final",
+                            earlier=True)
+            for f in q.order_by(YtdFigure.year, YtdFigure.month, YtdFigure.id)
+            if f.social_items and (f.employee_id, f.year, f.month) not in (skip or set())]
+
+
+def _earlier_rows(db: Session, ent: LegalEntity, year: int, skip: set) -> list[tuple[int, dict]]:
+    """(month, row) of this company's people for the months the old payroll paid this year."""
+    from app.models.compliance import EmployeeStatutory
+    from app.models.payroll import YtdFigure
+    ids = {i for (i,) in db.query(YtdFigure.employee_id).filter(YtdFigure.year == year).distinct()}
+    people = {e.id: e for e in db.query(Employee).filter(Employee.id.in_(ids or [-1]))
+              if (org_scope.entity_of(db, e) or ent).id == ent.id}
+    stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id.in_(
+        list(people) or [-1]))}
+    out = []
+    for rec in earlier(db, people, year=year, skip=skip):
+        e, st = people[rec.employee_id], stats.get(rec.employee_id)
+        out.append((rec.month, {"employee_id": e.id, "name": e.name, "trn": _id(st, "trn"),
+                                "nis_number": _id(st, "nis_number"), **_amounts([rec])}))
+    return out
+
+
 def _heart_floor(ent: LegalEntity) -> float:
     try:
         return float(india_compliance.rules_of(ent).get("heart_min_monthly_payroll") or 0)
@@ -126,19 +161,21 @@ def s01(db: Session, ent: LegalEntity, year: int, month: int) -> dict:
 
 
 def _year(db: Session, ent: LegalEntity, year: int) -> tuple[list[dict], dict[int, list[int]]]:
-    """(the year's row per person, each one's months paid); HEART only for the months it was due."""
+    """(the year's row per person, each one's months paid); HEART only for the months it was due. §83: with the
+    months the old payroll paid (never in their S01: the old system filed those)."""
+    pairs = [(m, x) for m in range(1, 13) for x in _month(db, ent, year, m)[0]]
+    pairs += _earlier_rows(db, ent, year, {(x["employee_id"], year, m) for m, x in pairs})
     by: dict[int, dict] = {}
     months: dict[int, list[int]] = {}
-    for m in range(1, 13):
-        for x in _month(db, ent, year, m)[0]:
-            months.setdefault(x["employee_id"], []).append(m)
-            cur = by.get(x["employee_id"])
-            if cur is None:
-                by[x["employee_id"]] = x
-                continue
-            for k in NUM:
-                cur[k] = round(cur[k] + x[k], 2)
-            cur["trn"], cur["nis_number"] = cur["trn"] or x["trn"], cur["nis_number"] or x["nis_number"]
+    for m, x in sorted(pairs, key=lambda p: p[0]):
+        months.setdefault(x["employee_id"], []).append(m)
+        cur = by.get(x["employee_id"])
+        if cur is None:
+            by[x["employee_id"]] = x
+            continue
+        for k in NUM:
+            cur[k] = round(cur[k] + x[k], 2)
+        cur["trn"], cur["nis_number"] = cur["trn"] or x["trn"], cur["nis_number"] or x["nis_number"]
     return sorted(by.values(), key=lambda x: (x["name"] or "").lower()), months
 
 

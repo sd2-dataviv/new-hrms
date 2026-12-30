@@ -453,3 +453,12 @@ company are a setup question, not a bug (the client's values are listed under Se
   SOP)"), Exit Settings (65 / 60, the six-section interview form), Disclosures (the related-party form on, the
   connected-party form off). Running it twice changes nothing.
 - Disclosures → New Form still offers the two SOP forms (now from the API).
+
+## §83 A Jamaican Company's Year So Far (branch `feat/jamaica-year-so-far`; roadmap §83)
+
+- Payroll → Bulk Import → *Year So Far (Jamaica)* (only with a Jamaican company): download the template, one row per
+  person and month the old payroll paid, Check, then Import. A month with an HRMS payslip, a person at an Indian
+  company or a later month is refused with the reason on its row; importing a month again updates it.
+- Then check: the P45 (an exit's letters) lists those months marked "(earlier payroll)"; Compliance → Monthly Files →
+  Jamaica Returns: the S02 and the P24s add them, the S01 of those months stays empty. The India *Year So Far* tab
+  works as before.

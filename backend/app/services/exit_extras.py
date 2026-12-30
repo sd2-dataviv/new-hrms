@@ -254,15 +254,19 @@ def _jm_redundancy(db: Session, case: ExitCase, ent) -> dict:
 
 
 def _jm_payslips(db: Session, emp: Employee, ent, upto: date, year: int | None = None) -> list:
-    """Their final payslips with this employer (its currency) up to the month of `upto`; contractors left out."""
+    """Their final payslips with this employer (its currency) up to the month of `upto`; contractors left out.
+    §83: with the months the old payroll paid (an HRMS payslip of the same month counts instead)."""
     from app.models.payroll import PayrollRecord
+    from app.services import jamaica_returns
     q = db.query(PayrollRecord).filter(PayrollRecord.employee_id == emp.id, PayrollRecord.status == "final",
                                        PayrollRecord.year * 100 + PayrollRecord.month <= upto.year * 100 + upto.month)
     if year is not None:
         q = q.filter(PayrollRecord.year == year)
     if ent is not None and ent.currency:
         q = q.filter(PayrollRecord.currency == ent.currency)
-    return [r for r in q.order_by(PayrollRecord.year, PayrollRecord.month, PayrollRecord.id) if not r.is_contractor]
+    recs = [r for r in q.order_by(PayrollRecord.year, PayrollRecord.month, PayrollRecord.id) if not r.is_contractor]
+    old = jamaica_returns.earlier(db, [emp.id], year=year, upto=upto, skip={(emp.id, r.year, r.month) for r in recs})
+    return sorted(old + recs, key=lambda r: (r.year, r.month))
 
 
 def _p45(db: Session, case: ExitCase, ent) -> dict:
@@ -280,8 +284,11 @@ def _p45(db: Session, case: ExitCase, ent) -> dict:
         return {k: _fmt(v) for k, v in jamaica_returns._amounts(records).items()}
     regular = {r.month for r in recs if (r.run_kind or "regular") == "regular"}
     return {"year": last.year, "period_from": start.strftime("%d %B %Y"),
-            "months": [{"month": date(last.year, n, 1).strftime("%B"), **shown(rs)} for n, rs in sorted(by_month.items())],
-            "totals": shown(recs), "last_month_open": last.strftime("%B %Y") if last.month not in regular else ""}
+            "months": [{"month": date(last.year, n, 1).strftime("%B")
+                        + (" (earlier payroll)" if all(getattr(r, "earlier", False) for r in rs) else ""), **shown(rs)}
+                       for n, rs in sorted(by_month.items())],
+            "totals": shown(recs), "last_month_open": last.strftime("%B %Y") if last.month not in regular else "",
+            "earlier": any(getattr(r, "earlier", False) for r in recs)}
 
 
 def _nis_years(db: Session, case: ExitCase, ent) -> dict:

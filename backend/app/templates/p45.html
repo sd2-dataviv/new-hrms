@@ -39,7 +39,7 @@
   </table>
 
   {% if p.months %}
-  <p><b>By month</b> (final payslips)</p>
+  <p><b>By month</b> (final payslips{% if p.earlier %}; months marked "earlier payroll" are from the previous payroll{% endif %})</p>
   <table class="data months">
     <tr><th>Month</th><th class="num">Gross</th><th class="num">Pension</th><th class="num">Statutory income</th>
         <th class="num">NIS</th><th class="num">NHT</th><th class="num">Education Tax</th><th class="num">PAYE</th></tr>

@@ -91,6 +91,14 @@ def C(key, label, required=False, help=""):
     return {"key": key, "label": label, "required": required, "help": help}
 
 
+# §83: a Jamaican month's columns (key, label), each a side of a payslip line (jamaica_payroll.CODES)
+JM_YTD_LINES = (("nis_employee", "NIS employee"), ("nis_employer", "NIS employer"),
+                ("nht_employee", "NHT employee"), ("nht_employer", "NHT employer"),
+                ("edtax_employee", "Education Tax employee"), ("edtax_employer", "Education Tax employer"),
+                ("paye", "PAYE"), ("heart", "HEART (employer)"),
+                ("pension_employee", "Pension employee"), ("pension_employer", "Pension employer"))
+
+
 KINDS = {
     "employees": {
         "label": "Employees",
@@ -174,6 +182,19 @@ KINDS = {
             C("tds", "TDS", True),
         ],
     },
+    "ytd_jm": {                                                 # §83: a Jamaican company's mid-year start
+        "label": "The year so far, Jamaica (from the old payroll)",
+        "description": "Each month the old payroll paid this calendar year: gross and both sides of NIS, NHT, Education "
+                       "Tax and the pension, PAYE and HEART. Counted in the P45, the P24s, the S02 and the pension "
+                       "notice; never in the S01 or the dues (the old system filed and paid those months).",
+        "columns": [
+            C("employee_code", "Employee code", True),
+            C("month", "Month", True, "YYYY-MM, e.g. 2026-01"),
+            C("gross", "Gross", True),
+            C("statutory_income", "Statutory income", help="Blank: gross less NIS and pension (employee)"),
+            *[C(k, label) for k, label in JM_YTD_LINES],
+        ],
+    },
     "allowances": {
         "label": "Allowances (Gulf)",
         "description": "Contract allowances: housing, transport, food, other (monthly) and the air ticket (a year).",
@@ -242,6 +263,10 @@ def _example(kind: str) -> list:
                            "total_days": 15, "used_days": 3},
         "ytd": {"employee_code": "E1023", "month": "2026-04", "gross": 30000, "basic": 15000, "hra": 6000, "pf": 1800,
                 "esi": 0, "pt": 200, "tds": 0},
+        "ytd_jm": {"employee_code": "E1023", "month": f"{date.today().year}-01", "gross": 300000, "statutory_income": "",
+                   "nis_employee": 9000, "nis_employer": 9000, "nht_employee": 6000, "nht_employer": 9000,
+                   "edtax_employee": 6547.5, "edtax_employer": 10185, "paye": 30957, "heart": 9000,
+                   "pension_employee": 0, "pension_employer": 0},
         "loans": {"employee_code": "E1023", "kind": "advance", "balance": 5000, "instalment": 1000,
                   "start": f"{date.today():%Y-%m}", "reason": "Festival advance"},
         "allowances": {"employee_code": "E1023", "kind": "housing", "amount": 1500,
@@ -278,7 +303,7 @@ def read_rows(kind: str, file_name: str, data: bytes, extra: list[dict] | None =
     cols = (columns if columns is not None else KINDS[kind]["columns"]) + (extra or [])
     by_name = {}
     for c in cols:                                             # 28 P: other HRMS's names first, ours win
-        for a in ALIASES.get(c["key"], []) if kind in ("employees", "ytd") else []:
+        for a in ALIASES.get(c["key"], []) if kind in ("employees", "ytd", "ytd_jm") else []:
             by_name.setdefault(_norm(a), c["key"])
     for c in cols:
         by_name[_norm(c["key"])] = c["key"]
@@ -704,6 +729,29 @@ def _check_manager_loops(plan: Plan, look: _Lookup) -> None:
     plan.items[:] = [it for it in plan.items if it[0] not in plan.error_rows]
 
 
+def _at_jamaica(db: Session, emp: Employee) -> bool:
+    from app.services import jamaica_payroll, org_scope
+    return jamaica_payroll.is_jamaica(org_scope.entity_of(db, emp))
+
+
+def _jm_month(r: dict) -> dict:
+    """§83: a Jamaican month's figures and its payslip lines, in jamaica_payroll.statutory's shape."""
+    from app.services import jamaica_payroll
+    gross = _num(r.get("gross"), "Gross")
+    if not gross:
+        raise ValueError("Gross: more than 0")
+    v = {k: round(_num(r.get(k), label) or 0.0, 2) for k, label in JM_YTD_LINES}
+    given = _num(r.get("statutory_income"), "Statutory income")
+    income = round(given if given is not None else max(0.0, gross - v["nis_employee"] - v["pension_employee"]), 2)
+    sides = {"pension": (v["pension_employee"], v["pension_employer"]), "nis": (v["nis_employee"], v["nis_employer"]),
+             "nht": (v["nht_employee"], v["nht_employer"]), "edtax": (v["edtax_employee"], v["edtax_employer"]),
+             "paye": (v["paye"], 0.0), "heart": (0.0, v["heart"])}
+    lines = [{"code": c, "label": jamaica_payroll.LABELS[c], "employee": e, "employer": er,
+              "wage": income if c in ("edtax", "paye") else round(gross, 2)}
+             for c, (e, er) in sides.items() if e or er or c == "paye"]        # PAYE's line carries the income
+    return {"gross": round(gross, 2), "statutory_income": income, **v, "social_items": lines}
+
+
 def _check_opening(db: Session, plan: Plan, look: _Lookup, kind: str, rows):
     seen = {}
     for n, r in rows:
@@ -733,7 +781,7 @@ def _check_opening(db: Session, plan: Plan, look: _Lookup, kind: str, rows):
                     raise ValueError("Carried over can't be more than the total")
                 key = (code, d["leave_type"], d["year"])
                 d["_summary"] = f"{code}: {d['leave_type']} {d['year']}, {d['total_days']:g} days, {d['used_days']:g} used"
-            elif kind == "ytd":                                 # 28 P
+            elif kind in ("ytd", "ytd_jm"):                     # 28 P; §83 Jamaica
                 mv = r.get("month")
                 if isinstance(mv, (date, datetime)):
                     d["year"], d["month"] = mv.year, mv.month
@@ -742,15 +790,29 @@ def _check_opening(db: Session, plan: Plan, look: _Lookup, kind: str, rows):
                     if not (m and 1 <= int(m.group(2)) <= 12):
                         raise ValueError("Month: YYYY-MM, e.g. 2026-04")
                     d["year"], d["month"] = int(m.group(1)), int(m.group(2))
-                for f in ("gross", "basic", "hra", "pf", "esi", "pt", "tds"):
-                    v = _num(r.get(f), f.upper() if len(f) <= 4 else f.title())
-                    if v is not None and v < 0:
-                        raise ValueError(f"{f}: 0 or more")
-                    d[f] = round(v or 0.0, 2)
-                if d["gross"] <= 0:
-                    raise ValueError("Gross: more than 0")
+                jm = emp is not None and _at_jamaica(db, emp)
+                if kind == "ytd_jm":
+                    if emp is not None and not jm:
+                        raise ValueError("Employee code: this person is not at a Jamaican company (use The year so "
+                                         "far for India)")
+                    if (d["year"], d["month"]) > (date.today().year, date.today().month):
+                        raise ValueError("Month: a month the old payroll has paid, not a later one")
+                    d.update(_jm_month(r))
+                    d["_summary"] = (f"{code}: {d['year']}-{d['month']:02d} gross {d['gross']:,.2f}, "
+                                     f"PAYE {d['paye']:,.2f}, NIS {d['nis_employee']:,.2f}")
+                else:
+                    if jm:
+                        raise ValueError("Employee code: this person is at a Jamaican company: use The year so far, "
+                                         "Jamaica")
+                    for f in ("gross", "basic", "hra", "pf", "esi", "pt", "tds"):
+                        v = _num(r.get(f), f.upper() if len(f) <= 4 else f.title())
+                        if v is not None and v < 0:
+                            raise ValueError(f"{f}: 0 or more")
+                        d[f] = round(v or 0.0, 2)
+                    if d["gross"] <= 0:
+                        raise ValueError("Gross: more than 0")
+                    d["_summary"] = f"{code}: {d['year']}-{d['month']:02d} gross {d['gross']:,.2f}, TDS {d['tds']:,.2f}"
                 key = (code, d["year"], d["month"])
-                d["_summary"] = f"{code}: {d['year']}-{d['month']:02d} gross {d['gross']:,.2f}, TDS {d['tds']:,.2f}"
                 from app.models.payroll import PayrollRecord
                 if emp is not None and db.query(PayrollRecord.id).filter(
                         PayrollRecord.employee_id == emp.id, PayrollRecord.year == d["year"],
@@ -804,7 +866,7 @@ def _check_opening(db: Session, plan: Plan, look: _Lookup, kind: str, rows):
         if kind == "leave_balances":
             hit = db.query(LeaveBalance.id).filter(LeaveBalance.employee_id == e.id, LeaveBalance.year == d["year"],
                                                    LeaveBalance.leave_type == d["leave_type"]).first()
-        elif kind == "ytd":
+        elif kind in ("ytd", "ytd_jm"):
             from app.models.payroll import YtdFigure
             hit = db.query(YtdFigure.id).filter(YtdFigure.employee_id == e.id, YtdFigure.year == d["year"],
                                                 YtdFigure.month == d["month"]).first()
@@ -905,6 +967,11 @@ def apply(db: Session, plan: Plan, by_id: int) -> dict:
             for f in ("gross", "basic", "hra", "pf", "esi", "pt", "tds"):
                 setattr(row, f, d[f])
             row.source = "import"
+        elif plan.kind == "ytd_jm":                        # §83
+            from app.models.payroll import YtdFigure
+            row = db.get(YtdFigure, d["_id"]) if action == "update" else YtdFigure(
+                employee_id=e.id, year=d["year"], month=d["month"], created_by=by_id)
+            row.gross, row.social_items, row.source = d["gross"], d["social_items"], "import"
         elif plan.kind == "loans":
             row = db.get(EmployeeLoan, d["_id"]) if action == "update" else EmployeeLoan(
                 employee_id=e.id, kind=d["kind"], amount=d["balance"], start_year=d["start_year"],
