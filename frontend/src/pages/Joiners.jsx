@@ -58,7 +58,7 @@ const CHIPS = [['pipeline', 'All'], ...PIPELINE, ['closed', 'Closed']]
 const OFFERABLE = ['selected', 'offered', 'declined', 'expired']
 const PHONE_EXAMPLE = {
   IN: '+91 98765 43210', AE: '+971 50 123 4567', SA: '+966 50 123 4567', QA: '+974 3312 3456', KW: '+965 5012 3456',
-  OM: '+968 9212 3456', BH: '+973 3612 3456',
+  OM: '+968 9212 3456', BH: '+973 3612 3456', JM: '+1 876 555 0123',
 }
 const sourceLabel = (v) => SOURCES.find(([k]) => k === v)?.[1] || String(v || '').replace(/_/g, ' ')
 const langLabel = nameOf
@@ -118,6 +118,7 @@ function useSites() {
     locations, entities, byId,
     countryOf: (locId) => entityOf(locId)?.country || null,
     currencyOf: (locId) => entityOf(locId)?.currency || null,
+    paysHra: (locId) => (entityOf(locId)?.payroll_pack || 'india') === 'india',      // payroll adds HRA in India only
   }
 }
 
@@ -139,10 +140,10 @@ function OfferBadge({ offer, testid }) {
 }
 
 // Their pay in words: "₹18,000.00 a month", "AED 90.00 a day", "Piece rate"
-function payText(c, currency) {
+function payText(c, currency, india = true) {
   const amt = (v) => (currency ? money(v, currency) : Number(v || 0).toLocaleString())
-  // 28 R: with no structure the amount is Basic; gross = Basic + 40 % HRA
-  if (c.pay_basis === 'monthly' && c.monthly_salary != null && !c.salary_structure_id) return `Basic ${amt(c.monthly_salary)} · gross ${amt(Math.round(Number(c.monthly_salary) * 140) / 100)} a month`
+  // 28 R: with no structure an Indian company's amount is Basic; gross = Basic + 40 % HRA (no HRA in the Gulf or Jamaica)
+  if (india && c.pay_basis === 'monthly' && c.monthly_salary != null && !c.salary_structure_id) return `Basic ${amt(c.monthly_salary)} · gross ${amt(Math.round(Number(c.monthly_salary) * 140) / 100)} a month`
   if (c.pay_basis === 'monthly') return c.monthly_salary != null ? `${amt(c.monthly_salary)} a month${c.ctc_annual ? ` (CTC ${amt(c.ctc_annual)} a year)` : ''}` : 'Monthly (no amount)'
   if (c.pay_basis === 'daily') return c.pay_rate != null ? `${amt(c.pay_rate)} a day` : 'Daily (no rate)'
   if (c.pay_basis === 'hourly') return c.pay_rate != null ? `${amt(c.pay_rate)} an hour` : 'Hourly (no rate)'
@@ -331,8 +332,12 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
   const country = sites.countryOf(form.location_id)
   const example = PHONE_EXAMPLE[country] || PHONE_EXAMPLE.IN
   const blocked = !!dup?.employees?.length
-  const onStructure = payHr && form.pay_basis === 'monthly' && !!form.salary_structure_id
-  const basicOnly = form.pay_basis === 'monthly' && !form.salary_structure_id
+  const india = sites.paysHra(form.location_id)              // salary structures and Basic + 40 % HRA: India only
+  const onStructure = payHr && india && form.pay_basis === 'monthly' && !!form.salary_structure_id
+  const basicOnly = india && form.pay_basis === 'monthly' && !form.salary_structure_id
+  useEffect(() => {
+    if (!india) setForm((f) => (f.salary_structure_id ? { ...f, salary_structure_id: '', ctc_annual: '' } : f))
+  }, [india])
   const ctcAsked = useDebounced(onStructure ? form.ctc_annual : '', 400)
   const ctcPreview = useQuery({
     queryKey: ['jn-ctc-preview', form.salary_structure_id, ctcAsked, siteEntity],
@@ -521,7 +526,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
             <input id="jn-salary" type="number" inputMode="decimal" min="0" max="10000000" step="any" dir="ltr" className={`${sel} text-start ${onStructure ? 'bg-slate-50' : ''}`} value={form.monthly_salary}
               onChange={set('monthly_salary')} readOnly={onStructure} aria-readonly={onStructure || undefined} {...ep('monthly_salary')} />,
             onStructure ? 'Worked out from the CTC' : basicOnly ? 'Gross = basic + 40 % HRA' : null)}
-          {payHr && form.pay_basis === 'monthly' && field('salary_structure_id', 'Salary structure',
+          {payHr && india && form.pay_basis === 'monthly' && field('salary_structure_id', 'Salary structure',
             <>
               <select id="jn-structure" className={sel} value={form.salary_structure_id} onChange={set('salary_structure_id')} disabled={structures.isLoading} {...ep('salary_structure_id')}>
                 <option value="">{structures.isLoading ? 'Loading structures…' : "None: today's rule (Basic + 40 % HRA)"}</option>
@@ -955,6 +960,7 @@ function SentLink({ result, first, until }) {
 
 function MakeOffer({ c, again }) {
   const qc = useQueryClient()
+  const sites = useSites()
   const [note, setNote] = useState('')
   const [days, setDays] = useState('')
   const [errors, setErrors] = useState({})
@@ -988,7 +994,7 @@ function MakeOffer({ c, again }) {
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-3">
         <div>
           <label htmlFor="of-note" className="label">Note on the letter <span className="font-normal text-slate-400">(optional)</span></label>
-          <input id="of-note" className="input min-h-11 sm:min-h-0" maxLength={500} placeholder="e.g. Bring your Aadhaar and two photos on the first day"
+          <input id="of-note" className="input min-h-11 sm:min-h-0" maxLength={500} placeholder={`e.g. Bring your ${sites.countryOf(c.location_id) && sites.countryOf(c.location_id) !== 'IN' ? 'photo ID' : 'Aadhaar'} and two photos on the first day`}
             value={note} onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: undefined })) }} {...errProps('of-note', errors.note)} />
           <FieldError id="of-note-error" text={errors.note} />
         </div>
@@ -1050,6 +1056,7 @@ function BackToShortlist({ c, onNoReserve }) {
 
 function NextChoice({ c, onNoReserve }) {
   const qc = useQueryClient()
+  const sites = useSites()
   const navigate = useNavigate()
   const n = c.next_choice
   const [ask, setAsk] = useState(() => ({ joining_date: !c.joining_date || c.joining_date < todayISO(), phone: !n.has_phone }))
@@ -1113,7 +1120,7 @@ function NextChoice({ c, onNoReserve }) {
               <div>
                 <label htmlFor="nc-phone" className="label label-req">{n.name}'s Mobile Number</label>
                 <input id="nc-phone" type="tel" inputMode="tel" autoComplete="off" dir="ltr" className="input min-h-11 sm:min-h-0 text-start" maxLength={20} value={phone}
-                  placeholder="+91 98765 43210" onChange={(e) => { setPhone(e.target.value); setErrors((x) => ({ ...x, phone: '' })) }} {...errProps('nc-phone', errors.phone)} data-testid="offer-next-phone" />
+                  placeholder={PHONE_EXAMPLE[sites.countryOf(c.location_id)] || PHONE_EXAMPLE.IN} onChange={(e) => { setPhone(e.target.value); setErrors((x) => ({ ...x, phone: '' })) }} {...errProps('nc-phone', errors.phone)} data-testid="offer-next-phone" />
                 <FieldError id="nc-phone-error" text={errors.phone} />
                 {!errors.phone && <p className="text-xs text-slate-500 mt-1">A joiner needs a phone for the offer link.</p>}
               </div>
@@ -1399,7 +1406,7 @@ function Details({ c, sites, shiftName, agencyName, gradeName }) {
     ['Shift', shiftName],
     ['Employment', choiceLabel('employment_type', c.employment_type)],
     ['Grade', gradeName ? <span key="g" data-testid="joiner-grade">{gradeName}</span> : null],
-    ['Pay', payText(c, sites.currencyOf(c.location_id))],
+    ['Pay', payText(c, sites.currencyOf(c.location_id), sites.paysHra(c.location_id))],
     ['Internship', c.employment_type === 'intern'
       ? `${c.internship_track === 'apprentice' ? 'Apprentice' : 'Intern'}${c.internship_end ? `, until ${fmtDay(c.internship_end)}` : ''}${c.mentor ? ` · mentor ${c.mentor.name}` : ''}`
       : null],

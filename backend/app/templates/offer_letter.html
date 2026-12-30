@@ -61,13 +61,15 @@
     </tr>
   </table>
   {% else %}
-  {% set rule = today_rule if today_rule is defined and today_rule else {"basic": employee.monthly_salary, "hra": employee.monthly_salary * 0.40, "gross": employee.monthly_salary * 1.40} %}
+  {% set india = currency is not defined or not currency or currency == 'INR' %}
+  {% set rule = today_rule if today_rule is defined and today_rule else {"basic": employee.monthly_salary, "hra": employee.monthly_salary * 0.40 if india else 0, "gross": employee.monthly_salary * (1.40 if india else 1)} %}
   <table class="data">
     <tr>
       <th>Salary Component</th>
       <th class="num">Monthly ({{ currency_label }})</th>
       <th class="num">Annual ({{ currency_label }})</th>
     </tr>
+    {% if rule.hra %}
     <tr>
       <td>Basic Salary</td>
       <td class="num">{{ rule.basic | inr }}</td>
@@ -78,13 +80,14 @@
       <td class="num">{{ rule.hra | inr }}</td>
       <td class="num">{{ (rule.hra * 12) | inr }}</td>
     </tr>
+    {% endif %}
     <tr class="total">
-      <td>Gross Salary</td>
+      <td>{{ 'Gross Salary' if rule.hra else 'Monthly Salary' }}</td>
       <td class="num">{{ rule.gross | inr }}</td>
       <td class="num">{{ (rule.gross * 12) | inr }}</td>
     </tr>
   </table>
-  <p>Employer contributions to PF and ESI, where they apply, are paid by the Company in addition to the gross salary.</p>
+  {% if currency == 'INR' %}<p>Employer contributions to PF and ESI, where they apply, are paid by the Company in addition to the gross salary.</p>{% endif %}
   {% endif %}
   {% endif %}
 

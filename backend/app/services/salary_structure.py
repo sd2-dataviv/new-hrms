@@ -764,6 +764,15 @@ def change_ctc(db: Session, user: Employee, emp: Employee, ctc_annual, effective
     return jc, br
 
 
+def today_rule(basic, ent) -> dict:
+    """No structure: Basic + 40 % HRA in an Indian company (as payroll pays), else the amount is the monthly pay."""
+    from app.services import india_compliance
+    b = float(basic or 0)
+    if india_compliance.is_indian(ent):
+        return {"basic": b, "hra": round(b * 0.4, 2), "gross": round(b * 1.4, 2)}
+    return {"basic": b, "hra": 0.0, "gross": b}
+
+
 def employee_view(db: Session, emp: Employee) -> dict:
     t = date.today()
     why = applies_to(db, emp)
@@ -782,8 +791,8 @@ def employee_view(db: Session, emp: Employee) -> dict:
         g = db.get(jobs.PayGrade, emp.grade_id) if emp.grade_id else None
         out["band"] = jobs.band_check(g, br.gross)
     elif why is None:
-        basic = float(emp.monthly_salary or 0)
-        out["today_rule"] = {"basic": basic, "hra": round(basic * 0.4, 2), "gross": round(basic * 1.4, 2)}
+        from app.services import org_scope
+        out["today_rule"] = today_rule(emp.monthly_salary, org_scope.entity_of(db, emp))
     hist = (db.query(EmployeeStructure).filter(EmployeeStructure.employee_id == emp.id)
             .order_by(EmployeeStructure.from_year.desc(), EmployeeStructure.from_month.desc()).all())
     names = {e.id: e.name for e in db.query(Employee).filter(Employee.id.in_([h.created_by for h in hist if h.created_by]

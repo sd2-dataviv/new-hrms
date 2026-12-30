@@ -285,8 +285,9 @@ def appointment_letter(token: str, request: Request, x_link_session: Optional[st
     if a is None:
         raise HTTPException(404, "HR has not sent your appointment letter yet")
     from app.services import letter_view                # 28 O: view-only page images
+    india = cand_svc.pays_hra(db, c)
     return {"pages": letter_view.page_count(a.html), "offer": cand_svc.candidate_view(a),
-            "pay": cand_svc.pay_text(a.terms), "pay_parts": cand_svc.pay_parts(a.terms)}
+            "pay": cand_svc.pay_text(a.terms, india), "pay_parts": cand_svc.pay_parts(a.terms, india)}
 
 
 @public.get("/{token}/appointment/pages/{page}")

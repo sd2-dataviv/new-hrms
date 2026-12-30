@@ -92,7 +92,7 @@ export function ScreeningBadge({ screening, testid }) {
 const SYM = { INR: '₹', AED: 'AED ', SAR: 'SAR ', USD: '$' }
 export function money(n, currency = 'INR') {
   if (n === null || n === undefined || n === '') return ''
-  return `${SYM[currency] ?? `${currency} `}${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
+  return `${SYM[currency] ?? `${currency} `}${Number(n).toLocaleString(currency === 'INR' ? 'en-IN' : 'en', { maximumFractionDigits: 0 })}`
 }
 // What candidates will see (recruit_core.pay_text in English)
 export function payPreview({ pay_disclosure, pay_min, pay_target, pay_max, pay_basis, currency }) {

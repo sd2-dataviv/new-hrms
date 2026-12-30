@@ -642,8 +642,9 @@ def public_letter(token: str, request: Request, x_link_session: Optional[str] = 
     o = l.offer
     t = o.terms or {}
     from app.services import letter_view                # 28 O: view-only: page images, never the text
-    return {**_public_view(db, l), "pages": letter_view.page_count(o.html), "pay": svc.pay_text(t) if t else None,
-            "pay_parts": svc.pay_parts(t) if t else None,
+    india = svc.pays_hra(db, l.candidate)
+    return {**_public_view(db, l), "pages": letter_view.page_count(o.html), "pay": svc.pay_text(t, india) if t else None,
+            "pay_parts": svc.pay_parts(t, india) if t else None,
             "signed_name": (o.signature or {}).get("name")}
 
 

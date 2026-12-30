@@ -246,8 +246,7 @@ def generate_document(
             "gross": br.gross, "gross_annual": round(br.gross * 12, 2), "employer_total": br.employer_total,
             "ctc_monthly": br.ctc_monthly, "ctc_annual": br.ctc_annual, "structure": got[1].structure.name}
     elif (employee.pay_basis or "monthly") == "monthly":
-        b = float(employee.monthly_salary or 0)
-        context["today_rule"] = {"basic": b, "hra": round(b * 0.4, 2), "gross": round(b * 1.4, 2)}
+        context["today_rule"] = salary_structure.today_rule(employee.monthly_salary, org_scope.entity_of(db, employee))
 
     if payload.document_type == "payslip" and not (payload.month and payload.year):
         raise HTTPException(422, [{"loc": ["body", "month" if not payload.month else "year"], "type": "value_error",
