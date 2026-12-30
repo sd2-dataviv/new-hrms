@@ -518,7 +518,7 @@ def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
                            keep=(lambda s: s.owner in BEFORE_RELEASE and s.title not in AFTER_RELEASE)
                            if case.hidden else None)
         db.flush()
-        case.journey_id = j.id
+        case.journey = j                                       # not only the id: case.journey was read as None above
         _after_journey(db, case)
     except HTTPException as e:                                 # no exit template fits: HR adds one
         log.warning("exit %s: no journey: %s", case.id, e.detail)
@@ -634,7 +634,7 @@ def end_access_now(db: Session, case: ExitCase, hr: Employee) -> ExitCase:
                     anchor_date=case.last_day, created_by=hr.id)
         db.add(j)
         db.flush()
-        case.journey_id = j.id
+        case.journey = j
     for owner, title in URGENT_TASKS:
         who = journeys.resolve(db, owner, emp, j)
         j.tasks.append(JourneyTask(step_id=None, sort=0, title=title, owner=owner, type="checklist", required=True,
