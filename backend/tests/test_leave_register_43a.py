@@ -71,7 +71,7 @@ def team(db):
     bal(db, ravi, "casual", 12, used=11)                     # 1 left: low
     bal(db, ravi, "earned", 40, used=2, carried=5)           # 38 left: 8 above the 30-day cap, earned is encashable
     leave(db, ravi, "casual", TODAY - timedelta(days=20), 1)
-    leave(db, sita, "sick", TODAY + timedelta(days=3), 2, status="pending")
+    leave(db, sita, "sick", min(TODAY + timedelta(days=3), date(Y, 12, 30)), 2, status="pending")   # this year's
     return {"hr": hr, "boss": boss, "ravi": ravi, "sita": sita, "amir": amir}
 
 

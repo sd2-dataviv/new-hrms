@@ -46,8 +46,9 @@ test.afterAll(async () => {
 async function openStatements(page, loginAs) {
   await loginAs('admin', '/payroll?tab=payouts&view=statements')
   await expect(page.getByTestId('bank-statements')).toBeVisible()
-  const pick = page.locator('#bs-entity')
-  if (await pick.count()) await pick.selectOption(String(entity.id))
+  const pick = page.locator('#bs-entity')                     // the demo company and this one: always shown
+  await expect(pick).toBeVisible()
+  await pick.selectOption(String(entity.id))
 }
 
 test('a statement is read once, for the paying account only, and an entry is set aside as not payroll', async ({ page, loginAs }) => {
