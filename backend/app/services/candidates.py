@@ -51,6 +51,12 @@ def entity_of(db: Session, c: Candidate):
     return org_scope.entity_of_location(db, c.location)
 
 
+def pays_hra(db: Session, c: Candidate) -> bool:
+    """The joiner's company is Indian: its payroll adds 40 % HRA to a monthly basic (pay_parts / pay_text)."""
+    from app.services import india_compliance
+    return india_compliance.is_indian(entity_of(db, c))
+
+
 def phone_e164(db: Session, location_id: int, phone: str) -> str:
     from app.models.location import Location
     from app.services import messaging, org_scope
@@ -194,7 +200,7 @@ def is_conversion(c: Candidate) -> bool:
     return bool(c.rejoin_of_id) and r is not None and bool(r.is_active)
 
 
-def pay_parts(t: dict) -> dict:
+def pay_parts(t: dict, india: bool = True) -> dict:
     """{amount, currency, per: day|hour|month|piece, monthly_estimate}: for the page to format in its language."""
     basis = t.get("pay_basis")
     if basis == "unpaid":
@@ -205,12 +211,12 @@ def pay_parts(t: dict) -> dict:
     est = (t.get("pay_rate") or 0) * DAYS_PER_MONTH if per == "day" else None
     out = {"amount": amount, "currency": t.get("currency"), "per": per, "monthly_estimate": est,
            "days_per_month": DAYS_PER_MONTH if per == "day" else None, "stipend": basis == "stipend"}
-    if per == "month" and basis != "stipend" and not t.get("salary_structure_id") and amount:
+    if india and per == "month" and basis != "stipend" and not t.get("salary_structure_id") and amount:
         out.update(basic_only=True, gross_month=round(float(amount) * 1.4, 2))   # 28 R: basic + 40 % HRA
     return out
 
 
-def pay_text(t: dict) -> str:
+def pay_text(t: dict, india: bool = True) -> str:
     cur, basis = t["currency"], t["pay_basis"]
     if basis == "daily":
         return f"{cur} {_money(t['pay_rate'])} per day (about {cur} {_money((t['pay_rate'] or 0) * DAYS_PER_MONTH)} a month for {DAYS_PER_MONTH} days)"
@@ -222,7 +228,7 @@ def pay_text(t: dict) -> str:
         return f"a stipend of {cur} {_money(t['monthly_salary'])} per month"
     if basis == "unpaid":
         return "unpaid"
-    if not t.get("salary_structure_id"):                       # 28 R: no structure: the amount is the basic
+    if india and not t.get("salary_structure_id"):             # 28 R: no structure: the amount is the basic
         basic = float(t["monthly_salary"] or 0)
         return (f"{cur} {_money(basic)} basic per month (gross {cur} {_money(round(basic * 1.4, 2))} with "
                 f"HRA at 40 % of basic)")
@@ -276,12 +282,12 @@ def letter_extras(db: Session, c: Candidate, t: dict, accept_by: str | None) -> 
             shift_text = (f"{sh.name} shift ({sh.start_time:%H:%M} to {sh.end_time:%H:%M})"
                           + (f", with {' and '.join(offs)} off" if offs else ""))
     ent = entity_of(db, c)
-    from app.services import salary_structure      # 26 D: the annexure from the structure, else today's payroll rule
+    from app.services import india_compliance, salary_structure      # 26 D: the structure's annexure, else today's rule
     table = (salary_structure.offer_table(db, t["salary_structure_id"], float(t.get("monthly_salary") or 0),
                                           c.location_id) if t.get("salary_structure_id") else None)
-    basic = float(t.get("monthly_salary") or 0)
-    return {"salary_table": table, "today_rule": {"basic": basic, "hra": round(basic * 0.4, 2), "gross": round(basic * 1.4, 2)},
-            "pay_basis": t["pay_basis"], "pay_text": pay_text(t), "site_name": c.location.name if c.location else None,
+    india = india_compliance.is_indian(ent)                   # HRA only where payroll pays it
+    return {"salary_table": table, "today_rule": salary_structure.today_rule(t.get("monthly_salary"), ent),
+            "pay_basis": t["pay_basis"], "pay_text": pay_text(t, india), "site_name": c.location.name if c.location else None,
             "shift_text": shift_text, "has_manager": c.manager is not None,
             "probation_text": PROBATION_TEXT.get(ent.country if ent else "IN"), "accept_by": accept_by}
 

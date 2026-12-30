@@ -474,8 +474,10 @@ export function SelectDialog({ app, onClose }) {
   const { can } = useAuth()
   const payHr = can('payroll.compute')
   const structures = useQuery({ queryKey: ['salary-structures', false], queryFn: () => api.get('/api/salary/structures').then((r) => r.data), enabled: payHr, staleTime: 60_000 })
-  const siteEntity = (sites.data || []).find((s) => String(s.id) === String(cur?.location_id))?.entity_id ?? null
-  const onStructure = cur?.pay_basis === 'monthly' && !!cur?.salary_structure_id
+  const siteRow = (sites.data || []).find((s) => String(s.id) === String(cur?.location_id))
+  const siteEntity = siteRow?.entity_id ?? null
+  const india = (siteRow?.payroll_pack || 'india') === 'india'             // structures and Basic + 40 % HRA: India only
+  const onStructure = india && cur?.pay_basis === 'monthly' && !!cur?.salary_structure_id
   const [ctcAsked, setCtcAsked] = useState('')
   const ctcTyped = onStructure ? cur.ctc_annual : ''
   useEffect(() => { const h = setTimeout(() => setCtcAsked(ctcTyped), 400); return () => clearTimeout(h) }, [ctcTyped])
@@ -569,8 +571,8 @@ export function SelectDialog({ app, onClose }) {
             ))}
             {cur.pay_basis !== 'unpaid' && (rate
               ? field('pay_rate', ['daily', 'hourly'].includes(cur.pay_basis) ? req(`Rate (${d.currency || ''})`) : `Rate (${d.currency || ''})`, <input id="sel-pay_rate" type="number" min="0" max="1000000" step="any" inputMode="decimal" className="input" value={cur.pay_rate} onChange={set('pay_rate')} data-testid="select-pay" {...ep('pay_rate')} />, cur.pay_basis === 'daily' ? 'a day' : cur.pay_basis === 'hourly' ? 'an hour' : 'a piece')
-              : !onStructure && field('monthly_salary', req(`${cur.pay_basis === 'monthly' ? 'Monthly basic' : 'Monthly stipend'} (${d.currency || ''})`), <input id="sel-monthly_salary" type="number" min="0" max="10000000" step="any" inputMode="decimal" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />, cur.pay_basis === 'monthly' ? 'Gross = basic + 40 % HRA' : null))}
-            {payHr && cur.pay_basis === 'monthly' && field('salary_structure_id', 'Salary structure', (
+              : !onStructure && field('monthly_salary', req(`${cur.pay_basis === 'monthly' ? (india ? 'Monthly basic' : 'Monthly salary') : 'Monthly stipend'} (${d.currency || ''})`), <input id="sel-monthly_salary" type="number" min="0" max="10000000" step="any" inputMode="decimal" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />, cur.pay_basis === 'monthly' && india ? 'Gross = basic + 40 % HRA' : null))}
+            {payHr && india && cur.pay_basis === 'monthly' && field('salary_structure_id', 'Salary structure', (
               <select id="sel-salary_structure_id" className="input" value={cur.salary_structure_id} onChange={set('salary_structure_id')} disabled={structures.isLoading} data-testid="select-structure" {...ep('salary_structure_id')}>
                 <option value="">{structures.isError ? 'Could not load the structures' : 'None (basic + 40 % HRA)'}</option>
                 {(structures.data || []).filter((x) => x.is_active && (x.entity_id == null || siteEntity == null || x.entity_id === siteEntity)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}

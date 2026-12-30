@@ -144,19 +144,24 @@ def _plans(db: Session, emp: Employee, last: date) -> list[dict]:
 
 
 def _contributions(db: Session, case: ExitCase, ent) -> dict | None:
-    """Jamaica: the pension plan's contributions this year to the exit, from the final payslips."""
-    from app.services import exit_extras, india_compliance, jamaica_payroll, jamaica_returns
+    """Jamaica: the pension plan's contributions this year to the exit, both shares from the final payslips."""
+    from app.services import exit_extras, india_compliance, jamaica_payroll
     if not jamaica_payroll.is_jamaica(ent):
         return None
     emp, last = case.employee, case.last_day
-    a = jamaica_returns._amounts(exit_extras._jm_payslips(db, emp, ent, last, year=last.year))
-    if not (a["pension_employee"] or a["pension_employer"]):
+    a = dict.fromkeys(("employee", "employer"), 0.0)
+    for rec in exit_extras._jm_payslips(db, emp, ent, last, year=last.year):
+        line = jamaica_payroll.item(rec, "pension")
+        for side in a:
+            a[side] += float(line.get(side) or 0)
+    a = {k: round(v, 2) for k, v in a.items()}
+    if not (a["employee"] or a["employer"]):
         return None
     join = india_compliance.to_date(emp.join_date)
     start = max(date(last.year, 1, 1), join) if join else date(last.year, 1, 1)
     return {"plan": str(india_compliance.rules_of(ent).get("pension_name") or "").strip(),
-            "period": f"{start:%d %B %Y} to {last:%d %B %Y}", "employee": _fmt(a["pension_employee"]),
-            "voluntary": _fmt(0), "employer": _fmt(a["pension_employer"])}
+            "period": f"{start:%d %B %Y} to {last:%d %B %Y}", "employee": _fmt(a["employee"]),
+            "voluntary": _fmt(0), "employer": _fmt(a["employer"])}
 
 
 def pension_notice(db: Session, case: ExitCase, hr: Employee, member_type: str | None = None,

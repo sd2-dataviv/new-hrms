@@ -136,6 +136,31 @@ def _is_jamaica(ent) -> bool:
     return jamaica_payroll.is_jamaica(ent)
 
 
+def _branch(st, ent) -> str | None:
+    """The branch an employee's account is hashed and paid with: Jamaica's bank / branch code, else the IFSC."""
+    return st.bank_routing_code if _is_jamaica(ent) else st.bank_ifsc
+
+
+def _bank_ok(st, ent) -> bool:
+    """Paid to a bank: an account, and an IFSC in India (a Jamaican branch code is optional, as for salaries)."""
+    return bool(st and st.payment_mode != "cash" and st.bank_account and (_is_jamaica(ent) or st.bank_ifsc))
+
+
+def _only_company(db: Session):
+    """The one active company when there is only one (a batch for "Everyone" is then that company's)."""
+    from app.models.org import LegalEntity
+    ents = db.query(LegalEntity).filter(LegalEntity.is_active == True).limit(2).all()  # noqa: E712
+    return ents[0] if len(ents) == 1 else None
+
+
+def _own_company(entity_id, ents: dict) -> tuple[int | None, str]:
+    """(company, currency) of a claims / advances batch: a Jamaican company's own, so its file is its layout in JMD."""
+    one = next(iter(ents.values())) if len(ents) == 1 else None
+    if _is_jamaica(one):
+        return entity_id or one.id, (one.currency or "JMD").upper()
+    return entity_id, "INR"
+
+
 def _today(ent) -> date:
     """Today where the company is (a pay date is past by its own calendar)."""
     from app.services import location_service
@@ -184,12 +209,13 @@ def account_for(db: Session, entity_id: int | None) -> CompanyBankAccount | None
                                                else CompanyBankAccount.entity_id == entity_id).first()
 
 
-def account_view(a: CompanyBankAccount | None, entity_id: int | None = None) -> dict:
+def account_view(a: CompanyBankAccount | None, entity_id: int | None = None, currency: str | None = None) -> dict:
     if a is None:
+        person, batch = default_limits(currency)               # in the company's currency (JMD's are larger)
         return {"entity_id": entity_id, "account_number": None, "ifsc": None, "bank_name": None, "layout_id": None,
                 "provider": "none", "rzp_mode": "test", "rzp_key_id": None, "has_key_secret": False,
-                "has_webhook_secret": False, "rzp_account_number": None, "per_person_limit": 500_000.0,
-                "per_batch_limit": 10_000_000.0, "verify_accounts": False}
+                "has_webhook_secret": False, "rzp_account_number": None, "per_person_limit": person,
+                "per_batch_limit": batch, "verify_accounts": False}
     # §66 phase 6: the account numbers masked; POST /payouts/accounts/reveal shows them (audited)
     return {"entity_id": a.entity_id, "account_number": mask(a.account_number), "ifsc": a.ifsc,
             "bank_name": a.bank_name,
@@ -215,7 +241,10 @@ def save_account(db: Session, hr: Employee, entity_id: int | None, data: dict, r
     if ent is not None and ent.payroll_pack not in ("india", "jamaica"):
         raise _err(["entity_id"], "Payment batches are for Indian, Jamaican and Gulf companies")
     ent_id = ent.id if ent is not None else None
-    a = account_for(db, ent_id) or CompanyBankAccount(entity_id=ent_id)
+    a = account_for(db, ent_id)
+    if a is None:                                             # a new account: the currency's default limits
+        person, batch = default_limits(ent.currency if ent is not None else None)
+        a = CompanyBankAccount(entity_id=ent_id, per_person_limit=person, per_batch_limit=batch)
     from app.services.field_security import looks_masked
     data = {k: v for k, v in data.items() if not (k in ("account_number", "rzp_account_number") and looks_masked(v))}
     if "account_number" in data:
@@ -311,6 +340,10 @@ def _candidates(db: Session, data: dict) -> tuple[list[PayrollRecord], str, int 
     from app.services import statutory_files
     source = data.get("source")
     entity_id = data.get("entity_id") or None
+    if not entity_id and source in ("month", "released"):     # "Everyone" in one company that is not Indian
+        only = _only_company(db)
+        if only is not None and only.payroll_pack != "india":
+            entity_id = only.id
     gulf = _is_gulf(_company(db, entity_id)) if entity_id else False
     gulf = gulf or (_is_jamaica(_company(db, entity_id)) if entity_id else False)   # §79: not India-only either
     if source == "month":
@@ -429,13 +462,14 @@ def _prepare_advances(db: Session, hr: Employee, data: dict, mode: str, request=
     taken = {ln.advance_id for ln in live_lines(db, PayoutLine.advance_id, [a.id for a in advs])}
     stats = {st.employee_id: st for st in db.query(EmployeeStatutory).filter(
         EmployeeStatutory.employee_id.in_([a.employee_id for a in advs] or [-1]))}
-    lines, left = [], []
+    lines, left, ents = [], [], {}
     for a in advs:
         e, st = a.employee, stats.get(a.employee_id)
+        ent = _company(db, a.entity_id) if a.entity_id else org_scope.entity_of(db, e)
         why = None
         if a.id in taken:
             why = "Already in a payment batch"
-        elif not (st and st.payment_mode != "cash" and st.bank_account and st.bank_ifsc):
+        elif not _bank_ok(st, ent):
             why = "Paid in cash, or no bank account on file: mark it paid outside (Payroll → Advances)"
         if why:
             left.append({"employee_id": e.id, "name": e.name, "why": why})
@@ -444,17 +478,20 @@ def _prepare_advances(db: Session, hr: Employee, data: dict, mode: str, request=
         if st.bank_changed_at and st.bank_changed_at >= datetime.utcnow() - timedelta(days=45):
             flags.append("bank_changed")
         amount = float(a.approved_amount if a.approved_amount is not None else a.amount)
+        branch = _branch(st, ent)
+        ents[ent.id if ent else None] = ent
         lines.append(PayoutLine(advance_id=a.id, employee_id=e.id, name=e.name, amount=round(amount, 2),
-                                account_masked=mask(st.bank_account), account_hash=_hash(st.bank_account, st.bank_ifsc),
-                                ifsc=st.bank_ifsc, flags=flags or None, status="ready"))
+                                account_masked=mask(st.bank_account), account_hash=_hash(st.bank_account, branch),
+                                ifsc=branch, flags=flags or None, status="ready"))
     if not lines:
         raise HTTPException(409, "No approved advances to pay" + (f": {left[0]['why'].lower()}" if left else ""))
     if len({a.entity_id for a in advs if a.id in {ln.advance_id for ln in lines}}) > 1:
         raise _err(["entity_id"], "Advances of more than one company: choose the company (one batch, one currency)")
+    entity_id, currency = _own_company(entity_id, ents)
     b = PayoutBatch(source="advances", entity_id=entity_id, mode=mode, status="draft",
                     label=f"Salary advances {date.today():%d %b %Y}", count=len(lines),
                     total=round(sum(l.amount for l in lines), 2), left_out=left or None, created_by=hr.id,
-                    note=(str(data.get("note") or "").strip()[:300]) or None)
+                    note=(str(data.get("note") or "").strip()[:300]) or None, currency=currency)
     b.lines = lines
     db.add(b)
     db.flush()
@@ -487,7 +524,7 @@ def _prepare_claims(db: Session, hr: Employee, data: dict, mode: str, request=No
     live_trips = {ln.trip_id for ln in live_lines(db, PayoutLine.trip_id, [t.id for t in trips])}
     people = {c.employee_id for c in claims} | {t.employee_id for t in trips}
     stats = {st.employee_id: st for st in db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id.in_(people or [-1]))}
-    lines, left, ents = [], [], set()
+    lines, left, ents = [], [], {}
 
     def add(e, amount, name, **ids):
         st = stats.get(e.id)
@@ -497,17 +534,18 @@ def _prepare_claims(db: Session, hr: Employee, data: dict, mode: str, request=No
         if payroll_checks.blocks_pay(db, e.id):                       # Phase 5: not to a bank Payroll has not checked
             left.append({"employee_id": e.id, "name": name, "why": payroll_checks.WAITING})
             return
-        if not (st and st.payment_mode != "cash" and st.bank_account and st.bank_ifsc):
+        if not _bank_ok(st, ent):
             left.append({"employee_id": e.id, "name": name, "why": "Paid in cash, or no bank account on file: "
                                                                    "untick \"pay now\" to pay it with the salary"})
             return
         flags = []
         if st.bank_changed_at and st.bank_changed_at >= datetime.utcnow() - timedelta(days=45):
             flags.append("bank_changed")
-        ents.add(ent.id if ent else None)
+        ents[ent.id if ent else None] = ent
+        branch = _branch(st, ent)
         lines.append(PayoutLine(employee_id=e.id, name=name[:120], amount=round(float(amount), 2),
-                                account_masked=mask(st.bank_account), account_hash=_hash(st.bank_account, st.bank_ifsc),
-                                ifsc=st.bank_ifsc, flags=flags or None, status="ready", **ids))
+                                account_masked=mask(st.bank_account), account_hash=_hash(st.bank_account, branch),
+                                ifsc=branch, flags=flags or None, status="ready", **ids))
     in_fnf = {}
     for c in claims:
         if c.id in batched:
@@ -526,10 +564,11 @@ def _prepare_claims(db: Session, hr: Employee, data: dict, mode: str, request=No
         raise HTTPException(409, "No claims or travel advances to pay now" + (f": {left[0]['why'].lower()}" if left else ""))
     if len(ents) > 1:
         raise _err(["entity_id"], "Claims of more than one company: choose the company (one batch, one currency)")
+    entity_id, currency = _own_company(entity_id, ents)
     b = PayoutBatch(source="claims", entity_id=entity_id, mode=mode, status="draft",
                     label=f"Expense claims {date.today():%d %b %Y}", count=len(lines),
                     total=round(sum(l.amount for l in lines), 2), left_out=left or None, created_by=hr.id,
-                    note=(str(data.get("note") or "").strip()[:300]) or None)
+                    note=(str(data.get("note") or "").strip()[:300]) or None, currency=currency)
     b.lines = lines
     db.add(b)
     db.flush()
@@ -698,7 +737,7 @@ def batch_view(db: Session, b: PayoutBatch, viewer: Employee | None = None, full
     from app.services import bank_statements
     out["statement"] = bank_statements.debited(db, [b.id]).get(b.id)       # §78 B: what the statements show
     ent = _company(db, b.entity_id)
-    out["region"] = "gulf" if _is_gulf(ent) else "india"
+    out["region"] = "gulf" if _is_gulf(ent) else "jamaica" if b.entity_id and _is_jamaica(ent) else "india"
     if out["region"] == "gulf":
         from app.services import gulf_bank_files
         out["file_format"] = gulf_bank_files.file_format(db, ent)
@@ -882,6 +921,8 @@ def _account_changed(db: Session, ln: PayoutLine, stats: dict | None = None) -> 
     else:
         s = (stats or {}).get(ln.employee_id) or db.query(EmployeeStatutory).filter(
             EmployeeStatutory.employee_id == ln.employee_id).first()
+    if s is not None and not ln.payee_id and ln.batch.entity_id and _is_jamaica(_company(db, ln.batch.entity_id)):
+        return _hash(s.bank_account, s.bank_routing_code) != ln.account_hash          # §79: bank / branch code
     if s is not None and not ln.payee_id and (ln.batch.currency or "INR") != "INR":     # Phase 7: a Gulf line
         from app.services import gulf_bank_files
         return _ghash((s.iban or "").replace(" ", "").upper(), gulf_bank_files.bank_code(s, None),

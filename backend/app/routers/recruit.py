@@ -86,7 +86,8 @@ def lookups(db: Session = Depends(get_db), user: Employee = Depends(hr_or_manage
     from app.models.shift import Shift
     ents = {e.id: e for e in db.query(LegalEntity).all()}
     sites = [{"id": l.id, "name": l.name, "entity_id": l.entity_id,
-              "currency": ents[l.entity_id].currency if l.entity_id in ents else None}
+              "currency": ents[l.entity_id].currency if l.entity_id in ents else None,
+              "payroll_pack": ents[l.entity_id].payroll_pack if l.entity_id in ents else None}   # offers: HRA in India only
              for l in db.query(Location).filter(Location.is_active.is_(True)).order_by(Location.name)]
     team_q = db.query(Employee).filter(Employee.is_active.is_(True))
     if user.role != "admin":

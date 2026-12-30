@@ -33,7 +33,9 @@
     <tr><td class="k">Gross Monthly Salary</td><td>{{ currency_label or 'INR' }} {{ salary_table.gross | inr }}</td></tr>
     <tr><td class="k">Cost to Company (CTC)</td><td>{{ currency_label or 'INR' }} {{ salary_table.ctc_annual | inr }} a year ({{ salary_table.structure }})</td></tr>
     {% elif employee.monthly_salary %}
-    <tr><td class="k">Gross Monthly Salary</td><td>{{ currency_label or 'INR' }} {{ (today_rule.gross if today_rule is defined and today_rule else employee.monthly_salary * 1.40) | inr }} (Basic {{ employee.monthly_salary | inr }} + HRA 40%)</td></tr>
+    {% set india = currency is not defined or not currency or currency == 'INR' %}
+    {% set rule = today_rule if today_rule is defined and today_rule else {"basic": employee.monthly_salary, "hra": employee.monthly_salary * 0.40 if india else 0, "gross": employee.monthly_salary * (1.40 if india else 1)} %}
+    <tr><td class="k">{{ 'Gross Monthly Salary' if rule.hra else 'Monthly Salary' }}</td><td>{{ currency_label or 'INR' }} {{ rule.gross | inr }}{% if rule.hra %} (Basic {{ rule.basic | inr }} + HRA 40%){% endif %}</td></tr>
     {% endif %}
   </table>
 

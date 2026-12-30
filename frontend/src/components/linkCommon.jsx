@@ -45,16 +45,18 @@ export function WithNumber({ text, value }) {
 
 // 12: the pay in the page's language: {amount, currency, per: day|hour|month|piece}
 export function usePayText() {
-  const { t, fmtNumber } = useI18n()
+  const { t, fmtNumber, locale } = useI18n()
   return (p, fallback) => {
     if (!p) return fallback || ''
     if (p.per === 'piece') return t('pay.piece')
     if (p.per === 'unpaid') return t('pay.unpaid')
-    const money = `${p.currency || ''} ${fmtNumber(p.amount || 0, { maximumFractionDigits: 2 })}`.trim()
-    // 28 R: no salary structure, so the amount is Basic (gross = Basic + 40 % HRA)
-    if (p.basic_only && p.gross_month) return t('pay.basicGross', { basic: money, gross: `${p.currency || ''} ${fmtNumber(p.gross_month, { maximumFractionDigits: 2 })}`.trim() })
+    // lakh grouping (2,05,000) for rupees only: JMD 205,000 in English
+    const num = (v, o) => (p.currency && p.currency !== 'INR' && locale === 'en-IN' ? Number(v).toLocaleString('en', o) : fmtNumber(v, o))
+    const money = `${p.currency || ''} ${num(p.amount || 0, { maximumFractionDigits: 2 })}`.trim()
+    // 28 R: no salary structure in an Indian company, so the amount is Basic (gross = Basic + 40 % HRA)
+    if (p.basic_only && p.gross_month) return t('pay.basicGross', { basic: money, gross: `${p.currency || ''} ${num(p.gross_month, { maximumFractionDigits: 2 })}`.trim() })
     const main = p.stipend ? t('pay.stipend', { money }) : t(`pay.per_${p.per}`, { money })
-    return p.monthly_estimate ? `${main} ${t('pay.aboutMonth', { money: `${p.currency || ''} ${fmtNumber(p.monthly_estimate, { maximumFractionDigits: 0 })}`.trim(), days: p.days_per_month })}` : main
+    return p.monthly_estimate ? `${main} ${t('pay.aboutMonth', { money: `${p.currency || ''} ${num(p.monthly_estimate, { maximumFractionDigits: 0 })}`.trim(), days: p.days_per_month })}` : main
   }
 }
 export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`

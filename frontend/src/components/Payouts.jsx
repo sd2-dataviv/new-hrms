@@ -71,7 +71,9 @@ const indian = (list) => list.filter((x) => x.is_active && (x.payroll_pack || 'i
 // Phase 7: salaries of Indian and Gulf companies go through batches (Gulf: the WPS or the bank's file, never RazorpayX)
 const GULF = ['uae', 'ksa', 'qatar', 'kuwait', 'oman', 'bahrain']
 const isGulf = (x) => !!x && GULF.includes(x.payroll_pack)
-const payable = (list) => list.filter((x) => x.is_active && ((x.payroll_pack || 'india') === 'india' || isGulf(x)))
+const isJamaica = (x) => !!x && x.payroll_pack === 'jamaica'          // §79: its bank's layout file, never RazorpayX
+const payable = (list) => list.filter((x) => x.is_active && ((x.payroll_pack || 'india') === 'india' || isGulf(x) || isJamaica(x)))
+const foreignCur = (x) => (x?.currency && x.currency !== 'INR' ? ` (${x.currency})` : '')
 const cur = (b) => b?.currency || 'INR'
 const short = (sha) => (sha ? `${sha.slice(0, 12)}…` : '')
 const FORMAT = { sif: 'WPS salary file (SIF)', layout: "The bank's own layout", list: 'Bank salary list' }
@@ -196,11 +198,13 @@ function NewBatchForm({ source, onCancel, onCreated }) {
   const runs = useQuery({ queryKey: ['offcycle-runs', ''], queryFn: () => api.get('/api/payroll/off-cycle', { params: {} }).then((r) => r.data),
     enabled: form.source === 'offcycle' })
   const finals = (runs.data || []).filter((r) => r.status === 'final')
-  const chosen = form.source === 'month' && form.scope.startsWith('e:') ? entities.find((x) => String(x.id) === form.scope.slice(2))
+  const only = payable(entities).length === 1 ? payable(entities)[0] : null      // "Everyone" in a one-company setup
+  const chosen = (form.source === 'month' && form.scope.startsWith('e:') ? entities.find((x) => String(x.id) === form.scope.slice(2))
     : form.source === 'released' ? entities.find((x) => String(x.id) === form.released_entity)
-      : form.source === 'offcycle' ? entities.find((x) => x.id === finals.find((r) => String(r.id) === form.offcycle_id)?.entity_id) : null
+      : form.source === 'offcycle' ? entities.find((x) => x.id === finals.find((r) => String(r.id) === form.offcycle_id)?.entity_id) : null) || only
   const gulf = isGulf(chosen)
-  useEffect(() => { if (gulf && form.mode !== 'file') setForm((f) => ({ ...f, mode: 'file' })) }, [gulf, form.mode])
+  const fileOnly = gulf || isJamaica(chosen)
+  useEffect(() => { if (fileOnly && form.mode !== 'file') setForm((f) => ({ ...f, mode: 'file' })) }, [fileOnly, form.mode])
   const create = useMutation({
     mutationFn: (b) => api.post('/api/payouts/batches', b).then((r) => r.data),
     onSuccess: (b) => {
@@ -283,7 +287,7 @@ function NewBatchForm({ source, onCancel, onCreated }) {
             <select id="pb-scope" className="input" value={form.scope} onChange={(e) => set('scope', e.target.value)} disabled={busy}
               {...errProps('pb-scope', fe.entity_id || fe.location_id)}>
               <option value="">Everyone</option>
-              <optgroup label="A company">{payable(entities).map((x) => <option key={x.id} value={`e:${x.id}`}>{x.name}{isGulf(x) ? ` (${x.currency})` : ''}</option>)}</optgroup>
+              <optgroup label="A company">{payable(entities).map((x) => <option key={x.id} value={`e:${x.id}`}>{x.name}{foreignCur(x)}</option>)}</optgroup>
               <optgroup label="A site">{sites.filter((x) => x.is_active).map((x) => <option key={x.id} value={`s:${x.id}`}>{x.name}</option>)}</optgroup>
             </select>
             <FieldMsg id="pb-scope-error" text={fe.entity_id || fe.location_id} />
@@ -344,7 +348,7 @@ function NewBatchForm({ source, onCancel, onCreated }) {
               <select id="pb-released-entity" className="input" value={form.released_entity} onChange={(e) => set('released_entity', e.target.value)} disabled={busy}
                 {...errProps('pb-released-entity', fe.entity_id)}>
                 <option value="">Indian companies</option>
-                {payable(entities).filter(isGulf).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.currency})</option>)}
+                {payable(entities).filter((x) => isGulf(x) || isJamaica(x)).map((x) => <option key={x.id} value={x.id}>{x.name}{foreignCur(x)}</option>)}
               </select>
               <FieldMsg id="pb-released-entity-error" text={fe.entity_id} />
             </div>
@@ -362,9 +366,9 @@ function NewBatchForm({ source, onCancel, onCreated }) {
 
       <fieldset>
         <legend className="label label-req">How it is paid</legend>
-        {gulf && <p className="text-xs text-slate-500 mb-1">A Gulf company pays by its WPS or bank file.</p>}
+        {fileOnly && <p className="text-xs text-slate-500 mb-1">{gulf ? 'A Gulf company pays by its WPS or bank file.' : "A Jamaican company pays by its bank's file."}</p>}
         <div className="flex flex-wrap gap-4 text-sm">
-          {[['file', 'Bank file (upload it on the bank portal)'], ...(gulf ? [] : [['payout', 'RazorpayX payouts (the app pays each person)']])].map(([k, l]) => (
+          {[['file', 'Bank file (upload it on the bank portal)'], ...(fileOnly ? [] : [['payout', 'RazorpayX payouts (the app pays each person)']])].map(([k, l]) => (
             <label key={k} className="flex items-center gap-2" htmlFor={`pb-mode-${k}`}>
               <input id={`pb-mode-${k}`} type="radio" name="pb-mode" value={k} checked={form.mode === k} onChange={() => set('mode', k)} disabled={busy} /> {l}
             </label>
@@ -526,7 +530,7 @@ function BatchPage({ id, onBack }) {
         {!lines.length ? <EmptyState compact title="No Payments in This Batch" text="Everyone it could pay is listed under Left Out, with the reason." /> : (
           <table className="w-full text-sm min-w-[1000px] mt-2" data-testid="payout-lines">
             <thead className="table-head"><tr>
-              {['Name', 'Account', b.region === 'gulf' ? 'Bank Code' : 'IFSC'].map((h) => <th key={h} className={th}>{h}</th>)}
+              {['Name', 'Account', b.region === 'gulf' || b.region === 'jamaica' ? 'Bank Code' : 'IFSC'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={`${th} text-end`}>Amount</th>
               {['Mode', 'Flags', 'Status', 'UTR / Reason'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={th}><span className="sr-only">Actions</span></th>
@@ -1122,9 +1126,10 @@ const useLayouts = () => useQuery({ queryKey: ['payout-layouts'], queryFn: () =>
 
 function Settings() {
   const { data: entities = [], isLoading } = useEntities()
-  const list = indian(entities)
+  const list = entities.filter((x) => x.is_active && ((x.payroll_pack || 'india') === 'india' || isJamaica(x)))   // Gulf: Compliance → Gulf
   const [picked, setPicked] = useState('')
   const entityId = picked || (list[0] ? String(list[0].id) : '')
+  const company = list.find((x) => String(x.id) === entityId)
   const acct = useQuery({
     queryKey: ['payout-account', entityId],
     enabled: !isLoading,
@@ -1146,7 +1151,7 @@ function Settings() {
         </div>
         {acct.isLoading || isLoading ? <LoadingSpinner /> : acct.isError ? (
           <LoadError compact error={acct.error} onRetry={acct.refetch} retrying={acct.isFetching} fallback="Could not load the settings" />
-        ) : <AccountForm key={entityId || 'default'} entityId={entityId} initial={acct.data} />}
+        ) : <AccountForm key={entityId || 'default'} entityId={entityId} company={company} initial={acct.data} />}
       </div>
       <Layouts />
     </div>
@@ -1156,7 +1161,7 @@ function Settings() {
 const ACCOUNT_FIELDS = ['account_number', 'ifsc', 'bank_name', 'layout_id', 'provider', 'rzp_mode', 'rzp_key_id', 'rzp_key_secret',
   'rzp_webhook_secret', 'rzp_account_number', 'per_person_limit', 'per_batch_limit', 'verify_accounts']
 
-function AccountForm({ entityId, initial }) {
+function AccountForm({ entityId, company, initial }) {
   const qc = useQueryClient()
   const layouts = useLayouts()
   const [form, setForm] = useState(() => ({
@@ -1167,11 +1172,13 @@ function AccountForm({ entityId, initial }) {
   }))
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const [test, setTest] = useState(null)
+  const jm = isJamaica(company)                                // §79: bank and branch code, bank file only
+  const unit = !company || company.currency === 'INR' ? '₹' : company.currency
   // services/payouts.py save_account: account 5–35 letters or digits, an IFSC, limits more than 0
   const validate = () => {
     const rzpOn = form.provider === 'razorpayx'
     const f = checkForm(form, {
-      ifsc: { pattern: 'ifsc' }, bank_name: { max: 100 },
+      ifsc: jm ? { max: 11 } : { pattern: 'ifsc' }, bank_name: { max: 100 },
       per_person_limit: { label: 'Limit', number: true, minNum: 0.01 }, per_batch_limit: { label: 'Limit', number: true, minNum: 0.01 },
       ...(rzpOn ? {
         rzp_key_id: { required: true, requiredText: 'RazorpayX needs the key id', max: 60 },
@@ -1215,7 +1222,7 @@ function AccountForm({ entityId, initial }) {
   })
   const fe = errs.fields
   const busy = save.isPending
-  const rzp = form.provider === 'razorpayx'
+  const rzp = !jm && form.provider === 'razorpayx'
   const layout = (layouts.data?.layouts || []).find((x) => String(x.id) === form.layout_id)
   const webhook = `${window.location.origin}/api/payouts/razorpayx/webhook`
   const input = (k, label, extra = {}) => (
@@ -1241,13 +1248,13 @@ function AccountForm({ entityId, initial }) {
       )}
       <div className="grid gap-3 sm:grid-cols-3">
         {input('account_number', 'Our bank account number', { max: 40 })}
-        {input('ifsc', 'IFSC', { placeholder: 'HDFC0001234', max: 11 })}
+        {jm ? input('ifsc', 'Bank and branch code', { placeholder: '077035', max: 11 }) : input('ifsc', 'IFSC', { placeholder: 'HDFC0001234', max: 11 })}
         {input('bank_name', 'Bank name', { max: 100 })}
         <div className="sm:col-span-3">
           <label className="label" htmlFor="ps-layout_id">Bank file layout</label>
           <select id="ps-layout_id" className="input" value={form.layout_id} onChange={(e) => set('layout_id', e.target.value)} disabled={busy || layouts.isLoading}
             {...errProps('ps-layout_id', fe.layout_id)}>
-            <option value="">Generic NEFT (CSV)</option>
+            <option value="">{jm ? 'Generic (CSV)' : 'Generic NEFT (CSV)'}</option>
             {(layouts.data?.layouts || []).filter((x) => (x.is_active && x.region !== 'gulf') || String(x.id) === form.layout_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
           <FieldMsg id="ps-layout_id-error" text={fe.layout_id} />
@@ -1255,6 +1262,7 @@ function AccountForm({ entityId, initial }) {
         </div>
       </div>
 
+      {jm ? <p className="text-sm text-slate-600" data-testid="payout-file-only">A Jamaican company pays salaries by its bank's file (RazorpayX is for India).</p> : (
       <fieldset>
         <legend className="label">How salaries are paid</legend>
         <div className="flex flex-wrap gap-4 text-sm">
@@ -1266,6 +1274,7 @@ function AccountForm({ entityId, initial }) {
         </div>
         <FieldMsg id="ps-provider-error" text={fe.provider} />
       </fieldset>
+      )}
 
       {rzp && (
         <div className="rounded-lg border border-slate-200 p-4 space-y-3" data-testid="payout-rzp">
@@ -1310,13 +1319,15 @@ function AccountForm({ entityId, initial }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {input('per_person_limit', 'Limit per person (₹)', { type: 'number' })}
-        {input('per_batch_limit', 'Limit per batch (₹)', { type: 'number' })}
+        {input('per_person_limit', `Limit per person (${unit})`, { type: 'number' })}
+        {input('per_batch_limit', `Limit per batch (${unit})`, { type: 'number' })}
       </div>
+      {!jm && (
       <label className="flex items-start gap-2 text-sm" htmlFor="ps-verify">
         <input id="ps-verify" type="checkbox" className="mt-1" checked={form.verify_accounts} onChange={(e) => set('verify_accounts', e.target.checked)} disabled={busy} />
         <span>Check new bank accounts <span className="text-slate-500">(penny drop, charged per check)</span></span>
       </label>
+      )}
       <FormError text={errs.text} testid="payout-settings-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary" disabled={busy} data-testid="payout-settings-save">

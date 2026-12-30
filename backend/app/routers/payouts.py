@@ -273,7 +273,8 @@ def account(entity_id: Optional[int] = None, db: Session = Depends(get_db),
             current_user: Employee = Depends(require_pay_hr)):
     from app.services import field_security
     a = svc.account_for(db, entity_id)
-    return {**svc.account_view(a, entity_id),
+    ent = svc._company(db, entity_id)
+    return {**svc.account_view(a, entity_id, ent.currency if ent is not None else None),
             "can_reveal": bool(a and (a.account_number or a.rzp_account_number)
                                and field_security.may_reveal(db, current_user, "bank_account"))}
 
