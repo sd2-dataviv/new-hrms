@@ -4,6 +4,7 @@ bank file is not refused as "account changed".
 
     pytest tests/test_jamaica_pay_fixes.py -v
 """
+import html
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -112,6 +113,34 @@ def test_an_indian_offer_is_basic_plus_40_percent_hra_as_payroll_pays(db, monkey
     h = o.html
     assert "House Rent Allowance (HRA, 40% of Basic)" in h and "Gross Salary" in h and "2,87,000.00" in h
     assert payroll_gross(db) == salary_structure.today_rule(PAY, ent)["gross"] == 287000.0
+
+
+def test_a_jamaican_offer_has_the_policys_probation_and_the_laws_notice(db, monkeypatch):
+    from app.models.probation import ProbationPolicy
+    ent, c, o, hr = offer(db, monkeypatch, "jamaica")
+    h = " ".join(html.unescape(o.html).split())
+    assert ("on probation for ninety (90) days from your date of joining, extendable once, in writing, by up to ninety "
+            "(90) days.") in h
+    assert "During probation either party may end this employment by giving two (2) weeks' written notice." in h
+    assert "After confirmation you give at least two (2) weeks' written notice" in h
+    assert ("Employment (Termination and Redundancy Payments) Act sets for your years of service (two (2) weeks under "
+            "five years of service, four (4) weeks under ten years of service, six (6) weeks under fifteen years of "
+            "service, eight (8) weeks under twenty years of service and twelve (12) weeks after that), or pay in "
+            "lieu.") in h
+    assert "six (6) months" not in h and "sixty (60) days" not in h and "as the law allows" not in h
+    db.add(ProbationPolicy(entity_id=ent.id, length_days=60, max_extension_days=0, notice_days=7))     # HR's own
+    db.commit()
+    h = " ".join(html.unescape(candidates.make_offer(db, c, hr, None, 7).html).split())
+    assert "probation for sixty (60) days from your date of joining, with no extension." in h
+    assert "by giving one (1) week's written notice." in h
+
+
+def test_an_indian_offer_keeps_its_probation_and_notice_wording(db, monkeypatch):
+    ent, c, o, _ = offer(db, monkeypatch, "india")
+    h = " ".join(html.unescape(o.html).split())
+    assert "probation for six (6) months from your date of joining, as the law allows." in h
+    assert "thirty (30) days' written notice during probation and sixty (60) days thereafter" in h
+    assert "Termination and Redundancy" not in h
 
 
 def test_the_candidates_offer_page_sends_the_pay_without_hra_outside_india(db, monkeypatch):

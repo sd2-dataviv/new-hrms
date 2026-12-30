@@ -263,6 +263,47 @@ def letter_template(c: Candidate, appointment: bool = False) -> str:
     return "appointment_letter" if appointment else "offer_letter"
 
 
+_ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+         "seventeen eighteen nineteen").split()
+_TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _spelled(n: int) -> str:
+    """0 to 999 in words, for a letter's "ninety (90) days"."""
+    n = int(n)
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        return _TENS[n // 10] + (f"-{_ONES[n % 10]}" if n % 10 else "")
+    return f"{_ONES[n // 100]} hundred" + (f" and {_spelled(n % 100)}" if n % 100 else "")
+
+
+def _span(days: int, of: bool = False) -> str:
+    """"ninety (90) days", whole weeks as weeks ("two (2) weeks"); of: "fourteen (14) days'" before "notice"."""
+    days = int(days)
+    n, unit = (days // 7, "week") if days and days % 7 == 0 else (days, "day")
+    return f"{_spelled(n)} ({n}) {unit}" + (("'s" if of else "") if n == 1 else ("s'" if of else "s"))
+
+
+def jamaica_terms(db: Session, c: Candidate, ent) -> dict:
+    """A Jamaican offer's probation and notice, from the probation policy, Exit Settings and the company's ETRP Act
+    notice tiers (HR's changes show in the letter), in place of the Indian wording."""
+    from app.services import exits, india_compliance, probation
+    p = probation.policy_for(db, c)
+    ext, own = int(p.max_extension_days or 0), int(exits.settings_of(db)["notice_days"].get("JM", 14) or 0)
+    law = [f"{_span(int(t.get('weeks') or 0) * 7)} " + (f"under {_spelled(int(t['under_years']))} years of service"
+                                                     if t.get("under_years") is not None else "after that")
+           for t in india_compliance.rules_of(ent).get("notice_tiers") or []]
+    law_text = ", ".join(law[:-1]) + f" and {law[-1]}" if len(law) > 1 else "".join(law)
+    during = f"by giving {_span(p.notice_days, of=True)} written notice" if p.notice_days else "without notice"
+    return {"probation_text": _span(p.length_days),
+            "probation_more": f"extendable once, in writing, by up to {_span(ext)}" if ext else "with no extension",
+            "notice_text": (f"During probation either party may end this employment {during}. After confirmation you "
+                            f"give at least {_span(own, of=True)} written notice, and the Company gives at least the "
+                            "notice the Employment (Termination and Redundancy Payments) Act sets for your years of "
+                            f"service{f' ({law_text})' if law_text else ''}, or pay in lieu.")}
+
+
 PROBATION_TEXT = {"IN": "six (6) months", "AE": "up to six (6) months", "SA": "ninety (90) days",
                   "QA": "up to six (6) months", "KW": "up to one hundred (100) days", "OM": "up to three (3) months",
                   "BH": "three (3) months"}
@@ -286,10 +327,13 @@ def letter_extras(db: Session, c: Candidate, t: dict, accept_by: str | None) -> 
     table = (salary_structure.offer_table(db, t["salary_structure_id"], float(t.get("monthly_salary") or 0),
                                           c.location_id) if t.get("salary_structure_id") else None)
     india = india_compliance.is_indian(ent)                   # HRA only where payroll pays it
-    return {"salary_table": table, "today_rule": salary_structure.today_rule(t.get("monthly_salary"), ent),
+    from app.services import jamaica_payroll
+    terms = jamaica_terms(db, c, ent) if jamaica_payroll.is_jamaica(ent) else {}
+    return {**terms, "salary_table": table, "today_rule": salary_structure.today_rule(t.get("monthly_salary"), ent),
             "pay_basis": t["pay_basis"], "pay_text": pay_text(t, india), "site_name": c.location.name if c.location else None,
             "shift_text": shift_text, "has_manager": c.manager is not None,
-            "probation_text": PROBATION_TEXT.get(ent.country if ent else "IN"), "accept_by": accept_by}
+            "probation_text": terms.get("probation_text") or PROBATION_TEXT.get(ent.country if ent else "IN"),
+            "accept_by": accept_by}
 
 
 # ─────────────────────────────────────────────────────────────── 48 A5: the signature fields and the reference (who signs: services/signatories)

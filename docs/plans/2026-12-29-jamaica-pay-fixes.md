@@ -104,3 +104,11 @@ Staged on the branch; the owner runs `git commit`.
   month and released sources.
 - Tests: `backend/tests/test_jamaica_pay_fixes.py` (13). On the old code all of them fail; the bank-file test shows the
   reported "The bank account changed after approval for Worker0, Worker1".
+
+## Follow-up (2026-12-30): a Jamaican offer's probation and notice
+
+The offer letter said "six (6) months ... extendable at the Company's discretion" and "thirty (30) days ... sixty (60)
+days thereafter" (India's wording) for a Jamaican joiner. `candidates.jamaica_terms()` now writes them from the
+company's probation policy (else Jamaica's default: 90 days, 90 days' extension, 14 days' notice), Exit Settings'
+notice for Jamaica (14 days) and the company's ETRP Act notice tiers. India's and the Gulf's wording is unchanged.
+Tests: `test_jamaica_pay_fixes.py` (a Jamaican offer, HR's own policy, an Indian offer).

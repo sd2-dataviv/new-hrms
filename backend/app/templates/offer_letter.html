@@ -94,11 +94,11 @@
   <p><b>3. Terms of Employment.</b></p>
   <ol class="terms">
     <li><b>Probation:</b> You will be on probation for {{ probation_text or 'six (6) months' }} from your date of joining,
-        {% if probation_text %}as the law allows{% else %}extendable at the Company's discretion{% endif %}. Confirmation is subject to satisfactory performance.</li>
+        {% if probation_more %}{{ probation_more }}{% elif probation_text %}as the law allows{% else %}extendable at the Company's discretion{% endif %}. Confirmation is subject to satisfactory performance.</li>
     <li><b>Working Hours:</b> {% if shift_text %}You will work the {{ shift_text }}, as per the site's shift roster, weekly offs and
         Company policy.{% else %}Your working hours, shifts and weekly offs will be as per the site's shift roster and Company policy.{% endif %}</li>
-    <li><b>Notice Period:</b> Either party may terminate this employment by giving thirty (30) days' written notice
-        during probation and sixty (60) days thereafter, or salary in lieu thereof.</li>
+    <li><b>Notice Period:</b> {% if notice_text %}{{ notice_text }}{% else %}Either party may terminate this employment by giving thirty (30) days' written notice
+        during probation and sixty (60) days thereafter, or salary in lieu thereof.{% endif %}</li>
     <li><b>Confidentiality:</b> You shall maintain strict confidentiality of all proprietary and business
         information during and after the term of your employment.</li>
     <li><b>Background Verification:</b> This offer is contingent upon successful completion of background and
