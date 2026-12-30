@@ -42,6 +42,19 @@ test('the library finds reports and keeps favourites', async ({ page, loginAs })
   expect(errors).toEqual([])
 })
 
+test('a library report opened by its own link, and after a reload, is that report', async ({ page, loginAs }) => {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await loginAs('admin', `/report-builder/new?lib=${encodeURIComponent('lib:headcount_by_designation')}`)   // a pasted link
+  for (let i = 0; i < 2; i++) {
+    await expect(page.getByTestId('rb-name')).toHaveValue('Headcount by designation')
+    await expect(page.getByTestId('rb-dataset')).toHaveValue('employees')
+    await expect(page.locator('#rb-group-0')).toHaveValue('designation')
+    if (i === 0) await page.reload()
+  }
+  expect(errors).toEqual([])
+})
+
 test('a report with a formula, totals and a chart, pinned to the dashboard', async ({ page, loginAs }) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
