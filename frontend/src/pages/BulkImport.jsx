@@ -56,6 +56,7 @@ const TABS = [
   ['loans', 'Loans', HandCoins],
   ['allowances', 'Allowances', Coins],
   ['ytd', 'Year So Far', CalendarClock],
+  ['ytd_jm', 'Year So Far (Jamaica)', CalendarClock],                   // §83: shown with a Jamaican company
   ['assets', 'Assets', Boxes],
   ['faces', 'Face Photos', Images],
 ]
@@ -68,7 +69,7 @@ function fileProblem(f, { exts, maxMb }) {
   if (f.size > maxMb * MB) return `The file is larger than ${maxMb} MB`
   return ''
 }
-const KIND_LABEL = { employees: 'Employees', leave_balances: 'Leave balances', loans: 'Loans', allowances: 'Allowances', ytd: 'The year so far (from the old payroll)', assets: 'Assets', faces: 'Face photos' }
+const KIND_LABEL = { employees: 'Employees', leave_balances: 'Leave balances', loans: 'Loans', allowances: 'Allowances', ytd: 'The year so far (from the old payroll)', ytd_jm: 'The year so far, Jamaica', assets: 'Assets', faces: 'Face photos' }
 const STATUS_TONE = { done: 'bg-green-100 text-green-700', running: 'bg-blue-100 text-blue-700', failed: 'bg-red-100 text-red-700' }
 const STATUS_LABEL = { done: 'Done', running: 'Running', failed: 'Failed' }
 const FACE_TONE = { enrolled: 'bg-green-100 text-green-700', failed: 'bg-red-100 text-red-700', skipped: 'bg-slate-100 text-slate-600' }
@@ -266,7 +267,7 @@ function DataImport({ kind, info }) {
             onClick={() => saveBlob(`/api/imports/${kind}/template.xlsx`, `${kind}-template.xlsx`)}>
             <Download size={15} /> Download Template
           </button>
-          <span className="text-xs text-slate-500">Fill in the template, one row per {kind === 'employees' ? 'person' : kind === 'ytd' ? 'person and month' : 'entry'}, and keep the header row.</span>
+          <span className="text-xs text-slate-500">Fill in the template, one row per {kind === 'employees' ? 'person' : kind === 'ytd' || kind === 'ytd_jm' ? 'person and month' : 'entry'}, and keep the header row.</span>
         </div>
       </div>
 
@@ -500,7 +501,10 @@ function RecentImports() {
 
 export default function BulkImport() {
   const [params, setParams] = useSearchParams()
-  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'employees'
+  const entities = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data), staleTime: 300_000, retry: false })
+  const jamaica = (entities.data || []).some((e) => e.is_active && e.payroll_pack === 'jamaica')
+  const tabs = TABS.filter(([k]) => k !== 'ytd_jm' || jamaica || params.get('tab') === 'ytd_jm')
+  const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'employees'
   const kindsQ = useQuery({
     queryKey: ['import-kinds'],
     queryFn: () => api.get('/api/imports/kinds').then((r) => r.data),
@@ -516,7 +520,7 @@ export default function BulkImport() {
         <p className="text-sm text-slate-500 mt-0.5">Add or update many people at once from an Excel or CSV file: employees, leave balances, loans and allowances, the year so far from the old payroll, and face photos for the cameras. Check the file first; nothing is saved until you import it.</p>
       </div>
       <Tabs label="What to Import" value={tab} onChange={(key) => setParams({ tab: key })}
-        tabs={TABS.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
       {tab === 'faces' ? <FaceImport /> : isLoading ? <LoadingSpinner /> : kindsQ.isError
         ? <LoadError error={kindsQ.error} onRetry={kindsQ.refetch} retrying={kindsQ.isFetching} fallback="Could not load the import types" testId="import-kinds-load-error" />
         : <DataImport key={tab} kind={tab} info={info} />}

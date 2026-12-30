@@ -180,7 +180,7 @@ _PAY_KEYS = ("monthly_salary", "pay_rate", "pay_basis", "agency", "statutory")
 def _guard_import(db: Session, kind: str, plan, user: Employee, request: Request) -> None:
     """Stage 3: an import may do only what its maker may do by hand: pay, bank and statutory columns,
     loans and allowances need pay access; changing an HR account's role or sign-in email needs full Group HR."""
-    if kind in ("loans", "allowances", "ytd"):              # 28 P: the year so far is pay data
+    if kind in ("loans", "allowances", "ytd", "ytd_jm"):    # 28 P, §83: the year so far is pay data
         ensure_hr_area(user, "pay", db, request)
     if kind != "employees":
         return

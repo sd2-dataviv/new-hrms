@@ -286,6 +286,12 @@ interview form, retirement ages, yearly disclosures) in one step. A dry run firs
 Add `--entity <id or name>` when there is not exactly one Jamaican company. Each area is in the audit log under the
 `--by` person; running it again changes nothing. What is set: `docs/plans/2026-12-29-p16-sop-settings.md`.
 
+### 13b. A Jamaican company that starts payroll mid-year (roadmap §83)
+
+Import each month the old payroll paid this calendar year (Bulk Import → *Year So Far (Jamaica)*): gross and both
+sides of NIS, NHT, Education Tax and the pension, PAYE and HEART, as on the old payslips. The P45, the P24s, the S02
+and the pension notice then count them; the S01 of those months stays empty (the old system filed them).
+
 ## 14. Live video from a site gateway
 
 HR's live camera views pass through the HRMS by default (*Through the HRMS*). To keep video out of the HRMS, run a

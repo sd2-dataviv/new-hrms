@@ -10709,3 +10709,19 @@ questions the SOPs answer). No migration; stacked on §81 (`f0fad39`).
   `/disclosures/meta` (one copy for HR's editor and the command).
 - **Still open:** steps by grade, the counselling text, the regret signatory and the connected-party audience wait
   for the client's answers (questions 29, 31-33).
+
+## 83. A Jamaican company's year so far from the old payroll: as built (2026-12-30)
+
+Plan: `docs/plans/2026-12-30-jamaica-year-so-far.md`. A Jamaican company that starts payroll in the HRMS part-way
+through the year had year forms without the months its old payroll paid. Migration `9562a6a60ba6` (down
+`70edb1219965`, additive).
+- **Import:** Bulk Import → *Year So Far (Jamaica)* (kind `ytd_jm`, shown with a Jamaican company): per person and
+  month, gross, the statutory income (optional) and both sides of NIS, NHT, Education Tax and the pension, PAYE and
+  HEART. Refused: a person not at a Jamaican company, a month with an HRMS payslip, a month not paid yet. India's
+  *Year So Far* (`ytd`) is unchanged, except that it points a Jamaican person to their tab.
+- **Storage:** `ytd_figures.social_items`, the month's lines in a payslip's shape (India's columns stay 0).
+- **Counted:** `jamaica_returns.earlier()` gives them as payslip-like rows: `exit_extras._jm_payslips` (the P45, marked
+  "(earlier payroll)", the NIS contribution letter, the pension notice) and `jamaica_returns._year` (the S02, the
+  P24s, whose period starts in the first such month). An HRMS payslip of the same month counts instead.
+- **Not changed:** the S01, the statutory dues register and payment batches (the old system filed and paid those
+  months).

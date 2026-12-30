@@ -182,6 +182,7 @@ class YtdFigure(Base):
     esi         = Column(Float, nullable=False, default=0.0)
     pt          = Column(Float, nullable=False, default=0.0)
     tds         = Column(Float, nullable=False, default=0.0)
+    social_items = Column(JSON, nullable=True)       # §83: a Jamaican month's lines, as on a payslip (P45, P24, S02)
     source      = Column(String(120), nullable=True)
     created_by  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
