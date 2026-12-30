@@ -50,3 +50,16 @@ HR's editor and the command share one copy.
 joiner's template and 90 days, company and person checks, the command itself); the related probation and p14 tests;
 the full unit suite; vite build; on 5205 the command against PostgreSQL (dry run, apply, again) and the disclosure
 template picker (`p14_onboarding.spec.js`).
+
+## Follow-up (2026-12-30): the onboarding template's documents and the missing steps
+
+The SOP check of 2026-12-30 found the "Staff (Onboarding SOP)" template with no document list (a Jamaican joiner was
+asked only for a photo and a photo ID) and without some of the Onboarding SOP's actions. The command now also:
+- sets the joiner's documents (`ONBOARDING_DOCUMENTS`): photo, photo ID, TRN and NIS cards, qualifications, two
+  letters of recommendation, birth certificate, marriage certificate (if married), the police record due 42 days after
+  joining (restricted), the previous employer's P45 (if any) and the travelling officers' vehicle documents;
+- adds the steps: parking space and sticker, the New Employee Notice to all staff, the orientation training sessions
+  (Regulatory Compliance's schedule), the first-day meeting with the SVP - HR & Admin, the building tour, IT
+  orientation, department orientation and the Chairman meeting after the first month;
+- gives the background check to Security (the SOP), also on a template an earlier run made with HR as its owner.
+HR's own steps, owners and documents are kept; a second run changes nothing. Steps by grade still wait for question 31.

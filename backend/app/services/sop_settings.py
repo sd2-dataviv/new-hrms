@@ -15,7 +15,7 @@ from app.models.employee import Employee
 from app.models.journey import JourneyStep, JourneyTemplate
 from app.models.org import LegalEntity
 from app.models.probation import COUNTRY_DEFAULTS, ProbationPolicy
-from app.services import disclosures, exit_details, exits, journeys
+from app.services import disclosures, exit_details, exits, joiner_documents, journeys
 from app.services import recruit_core as rc
 from app.services.audit_service import log_action
 
@@ -28,7 +28,8 @@ PROBATION = {"length_days": 90, "checkin_days": [30, 60], "early_reminder_days":
 ONBOARDING_NAME = "Staff (Onboarding SOP)"
 _s = journeys._s
 ONBOARDING_STEPS = [
-    _s("Background check", "hr", -10),
+    _s("Background check", "security", -10, help_="Send the job application form, the two references and the photo "
+       "to Security & Surveillance."),
     _s("User access ticket: email and system accounts", "it", -5),
     _s("ID card from The ID Man", "hr", -5, help_="Send the joiner's photo, name and job title to The ID Man."),
     _s("Business cards from Paperboy Ja.", "hr", -5, required=False, help_="For roles that need business cards."),
@@ -41,6 +42,42 @@ ONBOARDING_STEPS = [
        help_="TRN, NIS number, bank details and pay grade checked before the first payroll."),
     _s("First-week check-in", "buddy", 7),
     _s("30-day review", "manager", 30),
+    _s("Assign a parking space and sticker", "hr", -3, required=False,
+       help_="Dumfries Road lot: HR assigns it; the Sagicor building: tell Sagicor's Estate Officer."),
+    _s("Introduce the joiner to all staff", "hr", 0,
+       help_="The New Employee Notice by e-mail to all staff; the details to Graphics for the digital signage."),
+    _s("Arrange the orientation training sessions", "hr", -3,
+       help_="Regulatory Compliance gives the schedule: AML, POCA, responsible gaming, product and terminal training, "
+             "the Draw Studio and data centre observations."),
+    _s("Meet the SVP - HR & Admin on the first day", "hr", 0),
+    _s("Introduction tour of the building", "hr", 0),
+    _s("IT orientation: devices, set-up and logon", "it", 0),
+    _s("Department orientation with the manager", "manager", 0),
+    _s("Meet the Chairman after the first month", "hr", 30, required=False),
+]
+# the joiner's documents (key, label, required, days after joining, vault kind, restricted)
+ONBOARDING_DOCUMENTS = [
+    {"key": "photo", "label": "Passport-size photo", "required": True, "due_days": 0, "vault_kind": "other"},
+    {"key": "national_id", "label": "Valid photo ID (national ID, driver's licence or passport)", "required": True,
+     "due_days": 0, "vault_kind": "national_id"},
+    {"key": "trn_card", "label": "TRN card (copy)", "required": True, "due_days": 0, "vault_kind": "trn_card"},
+    {"key": "nis_card", "label": "NIS card (copy)", "required": True, "due_days": 0, "vault_kind": "nis_card"},
+    {"key": "education", "label": "Educational qualifications (copies)", "required": True, "due_days": 0,
+     "vault_kind": "degree"},
+    {"key": "reference_1", "label": "Professional letter of recommendation (first)", "required": True, "due_days": 0,
+     "vault_kind": "other"},
+    {"key": "reference_2", "label": "Professional letter of recommendation (second)", "required": True, "due_days": 0,
+     "vault_kind": "other"},
+    {"key": "birth_certificate", "label": "Birth certificate (copy)", "required": True, "due_days": 0,
+     "vault_kind": "birth_certificate"},
+    {"key": "marriage_cert", "label": "Marriage certificate (if married)", "required": False, "due_days": 0,
+     "vault_kind": "marriage_certificate"},
+    {"key": "police_record", "label": "Police record", "required": True, "due_days": 42,
+     "vault_kind": "police_verification", "restricted": True},
+    {"key": "previous_p45", "label": "P45 from the previous employer (if any)", "required": False, "due_days": 0,
+     "vault_kind": "previous_p45"},
+    {"key": "vehicle_docs", "label": "Motor vehicle documents: fitness, registration, insurance (travelling officers)",
+     "required": False, "due_days": 0, "vault_kind": "vehicle_documents"},
 ]
 # Offboarding SOP
 RETIREMENT = {"male": 65, "female": 60}
@@ -127,10 +164,20 @@ def _onboarding(db: Session, ent: LegalEntity, by: Employee | None) -> tuple[lis
               if (t.conditions or {}).get("entity_id") == ent.id), None)
     have = {s.title.lower() for s in t.steps} if t else set()
     missing = [s for s in ONBOARDING_STEPS if s["title"].lower() not in have]
-    if not missing:
+    check = next((s for s in t.steps if s.title.lower() == "background check" and s.owner == "hr"), None) if t else None
+    docs = joiner_documents.clean_items(t.documents) if t else []
+    new_docs = [d for d in joiner_documents.clean_items(ONBOARDING_DOCUMENTS) if d["key"] not in {x["key"] for x in docs}]
+    changes = []
+    if missing:
+        changes.append(_change("Onboarding", f"{ONBOARDING_NAME}: steps", len(have) if t else None,
+                               [s["title"] for s in missing]))
+    if check is not None:                                      # the first runs' default: Security does it (the SOP)
+        changes.append(_change("Onboarding", f"{ONBOARDING_NAME}: Background check owner", "hr", "security"))
+    if new_docs:
+        changes.append(_change("Onboarding", f"{ONBOARDING_NAME}: documents", len(docs) if t else None,
+                               [d["label"] for d in new_docs]))
+    if not changes:
         return [], []
-    changes = [_change("Onboarding", f"{ONBOARDING_NAME}: steps", len(have) if t else None,
-                       [s["title"] for s in missing])]
     if by:
         if t is None:
             t = JourneyTemplate(kind="onboarding", name=ONBOARDING_NAME, conditions={"entity_id": ent.id},
@@ -140,6 +187,9 @@ def _onboarding(db: Session, ent: LegalEntity, by: Employee | None) -> tuple[lis
         last = max((s.sort for s in t.steps), default=0)
         for i, s in enumerate(missing):
             t.steps.append(JourneyStep(sort=last + (i + 1) * 10, **{**s, "config": dict(s["config"])}))
+        if check is not None:
+            check.owner = "security"
+        t.documents = docs + new_docs                          # HR's own documents are kept
         _audit(db, by, ent, "Onboarding", changes)
     return changes, ["Steps by grade (home and vehicle tracking, company vehicle, credit card) wait for the grade "
                      "levels (question 31)."]
