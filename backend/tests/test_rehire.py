@@ -100,11 +100,12 @@ def test_cancel_during_probation_goes_back_to_probation(db):  # noqa: F811
 def test_rehire_brings_back_the_same_record(db, quiet):  # noqa: F811
     hr, boss, ravi = team(db)
     c = left(db, hr, ravi)
-    db.add(LeaveBalance(employee_id=ravi.id, leave_type="casual", year=TODAY.year, total_days=12, used_days=9))
-    db.add(LeaveBalance(employee_id=ravi.id, leave_type="casual", year=TODAY.year - 1, total_days=12, used_days=3))
+    joined = TODAY + timedelta(days=3)
+    yr = joined.year                                     # the year they come back (late December: the next one)
+    db.add(LeaveBalance(employee_id=ravi.id, leave_type="casual", year=yr, total_days=12, used_days=9))
+    db.add(LeaveBalance(employee_id=ravi.id, leave_type="casual", year=yr - 1, total_days=12, used_days=3))
     db.commit()
     assert exits.needs_rehire(ravi)
-    joined = TODAY + timedelta(days=3)
     out = exits.rehire(db, ravi, hr, join_date=joined, designation="Senior Operator")
     assert out["join_date"] == joined.isoformat() and out["employment_status"] == "probation"
     assert out["invite"]["emailed"] is True and quiet == [ravi.email] and out["temp_password"] is None
@@ -112,8 +113,8 @@ def test_rehire_brings_back_the_same_record(db, quiet):  # noqa: F811
     assert ravi.designation == "Senior Operator" and ravi.employee_code == "E-0007"
     assert ravi.password_pending_at is not None and ravi.probation_end > joined
     # this year's leave starts fresh; last year's stays as history
-    assert db.query(LeaveBalance).filter_by(employee_id=ravi.id, year=TODAY.year).count() == 0
-    assert db.query(LeaveBalance).filter_by(employee_id=ravi.id, year=TODAY.year - 1).count() == 1
+    assert db.query(LeaveBalance).filter_by(employee_id=ravi.id, year=yr).count() == 0
+    assert db.query(LeaveBalance).filter_by(employee_id=ravi.id, year=yr - 1).count() == 1
     jc = db.query(JobChange).filter_by(employee_id=ravi.id, kind="rehire").one()
     assert jc.before["join_date"] == "2023-04-01" and jc.before["exit_id"] == c.id and jc.status == "applied"
     assert db.query(Notification).filter(Notification.employee_id == hr.id,
